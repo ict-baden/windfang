@@ -28,7 +28,7 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
         ArgumentOutOfRangeException.ThrowIfNegative(size);
         // Zwei Ankündigungen zugleich sähen sonst jede für sich genug Platz.
         await stamps.BumpAsync(tx, "vault.space");
-        if (files.StateOf(await ServerValues.GetAsync(tx, VaultFolder.IdName)) != VaultFolderState.Ready) throw VaultErrors.FolderUnavailable.Error();
+        if (!await IsReadyAsync(tx)) throw VaultErrors.FolderUnavailable.Error();
         await RequireSpaceAsync(tx, owner.ToColumn(), size);
         var id = VaultFiles.NewId();
         var now = clock.UnixMs;
@@ -163,6 +163,8 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
         await tx.ExecuteAsync("DELETE FROM vault_uploads WHERE blob_id = @blobId", new { blobId });
         tx.AfterCommit(() => Discard(blobId));
     }
+
+    public async Task<bool> IsReadyAsync(DbSession session) => files.StateOf(await ServerValues.GetAsync(session, VaultFolder.IdName)) == VaultFolderState.Ready;
 
     public async Task<VaultSpace> SpaceAsync(CancellationToken ct = default)
     {

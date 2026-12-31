@@ -200,7 +200,9 @@ DNSDatabaseInfo no
 
 Do not download the files from `database.clamav.net` with a browser or script of your own: the operators block that and ask to use the two tools above.
 
-After new signatures arrive, Windfang checks waiting files again.
+After new signatures arrive, Windfang checks again what waits for an approval, lies ready or has been collected and is still there, in the background and in this order: first what still waits or lies ready, then what has been collected. New shipments go first. Whoever wants to collect something in the meantime is told that it is being checked, and it goes to the front as well.
+
+If new signatures arrive while an archive is being checked, its result counts for the old ones, and the archive is checked once more.
 
 ## ICAP
 
@@ -310,7 +312,7 @@ The test files are created in memory while they are sent. Scanners on the comman
 | `scanner.limit-test-missed` | does not read large files to the end. ClamAV: `MaxFileSize`, `MaxScanSize`. Or enter a smaller largest file in Windfang. |
 | `scanner.limits-silent` | ClamAV: `AlertExceedsMax yes` is missing |
 | `scanner.work-folder` | working folder missing, full or not writable |
-| `scanner.source-failed`, `scanner.failed` | not the scanner: see the log of Windfang. If the drive of the vault is not connected, a notice says so, see [backup.md](backup.md#the-vault-is-missing). |
+| `scanner.source-failed`, `scanner.failed` | not the scanner: see the log of Windfang. If the drive of the vault is not connected, checks wait for it and a notice says so, see [backup.md](backup.md#the-vault-is-missing). |
 
 **The scanner cannot check this file.** Trying again does not help; a person decides, if the route allows it.
 

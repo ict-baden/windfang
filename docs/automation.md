@@ -41,7 +41,8 @@ windfang send /srv/recipes --server https://transfer.example.com:9341 --route "R
 ```
 
 - **A folder becomes one shipment** with all files directly in it. Subfolders, hidden files and links are left out; pack folders into a ZIP file if their structure matters. With a single file as argument only that one is sent.
-- **A large folder becomes several shipments.** At most 200 files fit into one, and no two whose names differ only in upper and lower case. `send` distributes them by itself and numbers the titles: *Measurements (1/3)*. Each shipment is checked and approved on its own. If something fails on the way, what has been handed in stays handed in, and with `--then` the next run sends only the rest.
+- **A large folder becomes several shipments.** At most 200 files fit into one, no more than the size the route allows, and no two whose names differ only in upper and lower case. `send` distributes them by itself and numbers the titles: *Measurements (1/3)*. Each shipment is checked and approved on its own. If something fails on the way, what has been handed in stays handed in, and with `--then` the next run sends only the rest.
+- **A single file above the size the route allows** fits into no shipment. `send` names it and leaves it where it is, hands in the others and ends with 1, in every run until somebody takes the file away or the route allows more.
 - **A file counts only when it is at rest:** unchanged for five seconds (`--settle`) and not open in another program. Files ending in `.part`, `.partial`, `.filepart` or `.crdownload` are never taken. So whoever puts files there should write them under such a name and rename them at the end.
 - **What happens to the files afterwards** is up to `--then`: `move` puts them into the folder `sent` under the number of the shipment, `delete` removes them. Without `--then` they stay, and the next run would send them again. Prefer `move`: a shipment that is blocked or declined does not come back.
 - **Interruptions do no harm.** If the connection breaks or the server restarts, `send` goes on where the server stopped, for up to ten minutes without progress. Then it gives up, nothing has been handed in, and the files are still there.
@@ -52,7 +53,7 @@ With `--wait` the command stays until the decision has been made, for up to 60 m
 | Exit code | |
 |---|---|
 | 0 | handed in, and with `--wait` also ready on the other side. Also if there was nothing to send. |
-| 1 | failed, or with `--wait`: not decided in time. The output says which. |
+| 1 | failed, a file is too large for the route, or with `--wait`: not decided in time. The output says which. |
 | 2 | wrong call |
 | 5 | with `--wait`: held, because something could not be checked |
 | 6 | with `--wait`: blocked, declined, withdrawn or expired |
@@ -75,7 +76,7 @@ windfang fetch --to /srv/line2 --server https://transfer.example.com:9342 --rout
 
 `fetch` ends with 0 if everything that was ready is there, also if there was nothing. With 1, at least one shipment could not be collected; the others are there nevertheless.
 
-If new virus signatures have arrived in the meantime, the server checks waiting files again first. `fetch` then says so, and the next run collects them.
+If new virus signatures have arrived in the meantime, the server checks waiting files again first, and what somebody wants to collect before everything else. `fetch` then says so, and the next run collects them.
 
 ## Every few minutes
 

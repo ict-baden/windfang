@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 using System.Text;
 using IctBaden.Inspection;
+using Windfang.Api;
 using Windfang.Core;
 using Windfang.Core.Approval;
 using Windfang.Core.Data;
 using Windfang.Core.Inspection;
 using Windfang.Core.Operations;
+using Windfang.Core.Reports;
 using Windfang.Core.Routes;
 using Windfang.Core.Security;
 using Windfang.Core.Shipments;
@@ -234,20 +236,143 @@ public sealed class WholeFlowTests
             await again.SendAsync(0, again.File.Size, target, default).Throws(ApprovalErrors.NotReleased);
             Assert.Equal(0, target.Length);
         }
+    }
 
-        static async Task SendAsync(PickupService.Delivery delivery)
+    /// <summary>
+    /// Wer nur einen Teil geholt hat, hat die Dateien auch dann, wenn die Sendung vor dem Fund noch einmal auf eine Freigabe wartete oder angehalten war. Der vorige Zustand ist dann „in Prüfung“,
+    /// und trotzdem ist es ein später Fund.
+    /// </summary>
+    [DbTheory]
+    public async Task A_finding_after_a_partial_pickup_is_late_whatever_happened_in_between(DatabaseKind kind)
+    {
+        foreach (var (verdict, between) in new[] { (Verdict.Notice, ShipmentState.AwaitingApproval), (Verdict.Unchecked, ShipmentState.Held) })
         {
-            await delivery.BeginAsync(0, default);
-            await delivery.SendAsync(0, delivery.File.Size, Stream.Null, default);
+            var inspector = new FakeInspector();
+            await using var s = await InspectionServer.StartWholeAsync(kind, new RouteInput { Approval = RouteApproval.WhenNotice }, inspector);
+            var server = s.Server;
+            await server.ChangeAsync<MailSettings>(m => m with { Host = "127.0.0.1", Port = 1, Security = MailSecurity.None, SenderAddress = "windfang@werk.example" });
+            var flow = await ReadyShipmentAsync(s, "a.csv", "rezept.csv");
+            await server.Db.WriteAsync(tx => tx.ExecuteAsync("UPDATE security_users SET email = id || '@werk.example'"));
+            await using (var delivery = await server.Get<PickupService>().OpenAsync(flow.Collector, flow.Id, 1)) await SendAsync(delivery);
+            Assert.Equal(ShipmentState.Available, (await flow.NowAsync()).State);
+
+            inspector.Findings = name => name == "rezept.csv" ? [new Finding(verdict == Verdict.Notice ? "name.mixedScripts" : "archive.encrypted", verdict, "", new Dictionary<string, string>())] : [];
+            await flow.RenewAsync();
+            Assert.Equal(between, (await flow.NowAsync()).State);
+            var seen = (await MailsAsync()).Count;
+
+            s.Clamd.Marks = ["Zucker"];
+            if (between == ShipmentState.Held) await server.Get<InspectionService>().RecheckAsync(flow.People.Inspector, flow.Id);
+            else await s.RenewSignaturesAsync();
+            await InspectionServer.WaitAsync(async () => (await flow.NowAsync()).State == ShipmentState.Rejected, () => "Die Sendung wurde nicht gesperrt.");
+            var mails = (await MailsAsync()).Skip(seen).ToList();
+            Assert.All(mails, m => Assert.Equal("shipments.mail.lateFinding.subject", m.SubjectKey));
+            var told = mails.SelectMany(m => WindfangJson.Read<List<MailRecipient>>(m.Recipients)!.Select(r => r.UserId)).Order(StringComparer.Ordinal);
+            Assert.Equal(new[] { flow.People.Sender, flow.People.Approver, flow.Collector }.Select(p => p.Actor.Id).Order(StringComparer.Ordinal), told);
+            Assert.Equal(["shipment.lateFinding critical"], await server.Db.ReadAsync(r => r.QueryAsync<string>("SELECT type || ' ' || severity FROM operational_events WHERE type IN ('shipment.threat', 'shipment.rejected', 'shipment.lateFinding')")));
+
+            Task<IReadOnlyList<Mail>> MailsAsync() => server.Db.ReadAsync(r => r.QueryAsync<Mail>("SELECT kind, subject_key, recipients FROM mails ORDER BY id"));
         }
     }
 
+    /// <summary>Direkt nach neuen Signaturen steht alles Bereitliegende zur Prüfung an. Was jemand abholen will, kommt trotzdem gleich an die Reihe, und Abgeholtes erst nach allem Bereitliegenden.</summary>
+    [DbTheory]
+    public async Task Whoever_collects_is_served_before_the_renewal_of_everything_else(DatabaseKind kind)
+    {
+        var inspector = new GatedInspector();
+        await using var s = await InspectionServer.StartWholeAsync(kind, new RouteInput(), inspector, InspectionServer.Quick with { Slots = 2 });
+        var pickups = s.Server.Get<PickupService>();
+        var people = await People.InviteAsync(s.Server);
+        var flows = new Dictionary<string, ReadyShipment>();
+        foreach (var name in new[] { "geholt1", "geholt2", "bereit1", "bereit2", "bereit3" })
+        {
+            var flow = flows[name] = await ReadyShipmentAsync(s, people, name + ".a", name + ".b");
+            if (name.StartsWith("bereit", StringComparison.Ordinal)) continue;
+            foreach (var position in new[] { 1, 2 }) await using (var delivery = await pickups.OpenAsync(flow.Collector, flow.Id, position)) await SendAsync(delivery);
+            Assert.Equal(ShipmentState.Collected, (await flow.NowAsync()).State);
+        }
+
+        inspector.Seen.Clear();
+        inspector.IsOpen = _ => false;
+        await s.RenewSignaturesAsync();
+        // Erneuern lässt einen Platz frei; mehr als eine Datei beginnt also nicht
+        await InspectionServer.WaitAsync(() => Task.FromResult(!inspector.Seen.IsEmpty), () => "Die Erneuerung begann nicht.");
+        inspector.Seen.TryPeek(out var first);
+        var wanted = flows.Keys.Last(name => !first!.StartsWith(name, StringComparison.Ordinal));
+        var target = flows[wanted];
+        await pickups.OpenAsync(target.Collector, target.Id, 1).Throws(ApprovalErrors.Reinspecting);
+        await InspectionServer.WaitAsync(() => Task.FromResult(inspector.Seen.Count >= 2), () => "Die gewünschte Sendung wartet hinter allem anderen.");
+        inspector.IsOpen = name => name == wanted + ".a";
+        await InspectionServer.WaitAsync(() => Task.FromResult(inspector.Seen.Count >= 3), () => "Die zweite Datei der gewünschten Sendung wartet hinter allem anderen.");
+        Assert.Equal([first!, wanted + ".a", wanted + ".b"], inspector.Seen);
+
+        // Wer noch einmal fragt, bekommt keine weitere Prüfung dessen, was schon läuft oder fertig ist.
+        await pickups.OpenAsync(target.Collector, target.Id, 1).Throws(ApprovalErrors.Reinspecting);
+        Assert.Equal(4, (await s.RunsAsync(target.Id)).Count);
+        inspector.IsOpen = _ => true;
+        await InspectionServer.WaitAsync(async () => (await target.CheckAsync()).Ticket is not null, () => "Die gewünschte Sendung ist nicht abholbar.");
+        await InspectionServer.WaitAsync(() => Task.FromResult(inspector.Seen.Count == 10), () => "Es fehlen Prüfungen.");
+        Assert.Equal(["geholt", "geholt", "geholt", "geholt"], inspector.Seen.Skip(6).Select(n => n[..6]));
+    }
+
+    /// <summary>
+    /// Eine Ausnahme für eine Datei sagt nichts über eine andere, die sich erst später nicht prüfen lässt. Abgeholtes bleibt dann abgeholt, aber niemand liest, jemand habe es sich angesehen, und
+    /// abzuholen ist es auch nicht mehr.
+    /// </summary>
+    [DbTheory]
+    public async Task What_no_exception_covers_is_not_shown_as_passed_on_with_one(DatabaseKind kind)
+    {
+        var unable = new HashSet<string> { "a.csv" };
+        var inspector = new FakeInspector { Findings = name => unable.Contains(name) ? [new Finding("archive.encrypted", Verdict.Unchecked, "", new Dictionary<string, string>())] : [] };
+        await using var s = await InspectionServer.StartWholeAsync(kind, new RouteInput { AllowUnchecked = true }, inspector);
+        var (pickups, shipments) = (s.Server.Get<PickupService>(), s.Server.Get<ShipmentService>());
+        var flow = await ReadyShipmentAsync(s, "a.csv", "rezept.csv");
+        await ShownAsync(ReleaseForm.Exception);
+        foreach (var position in new[] { 1, 2 }) await using (var delivery = await pickups.OpenAsync(flow.Collector, flow.Id, position)) await SendAsync(delivery);
+        await flow.RenewAsync(); // derselbe Befund: Die Ausnahme trägt weiter
+        await ShownAsync(ReleaseForm.Exception);
+
+        unable.Add("rezept.csv");
+        await flow.RenewAsync();
+        Assert.Equal(ShipmentState.Collected, (await flow.NowAsync()).State);
+        Assert.Equal(ReleaseRefusal.NotApproved, (await flow.CheckAsync()).Refusal);
+        await ShownAsync(ReleaseForm.Outdated);
+
+        async Task ShownAsync(ReleaseForm expected)
+        {
+            Assert.Equal(expected, Assert.Single((await shipments.PickupAsync(flow.Collector, new ListQuery())).Items).Release);
+            Assert.Equal(expected, Assert.Single((await shipments.ListAsync(flow.Collector, new ListQuery())).Items).Release);
+            var detail = await shipments.DetailAsync(flow.Collector, flow.Id);
+            Assert.Equal((expected, expected != ReleaseForm.Outdated), (detail.Release, detail.CanCollect));
+            Assert.Equal(expected, EvidenceView.Of(await s.Server.Get<IEvidence>().ShipmentAsync(flow.Collector, flow.Id), addresses: false).Release);
+        }
+    }
+
+    private static async Task SendAsync(PickupService.Delivery delivery)
+    {
+        await delivery.BeginAsync(0, default);
+        await delivery.SendAsync(0, delivery.File.Size, Stream.Null, default);
+    }
+
+    /// <summary>Je Aufgabe eine Person.</summary>
+    private sealed record People(IAccess Sender, IAccess Inspector, IAccess Approver, IAccess Collector)
+    {
+        public static async Task<People> InviteAsync(WindfangFixture server)
+        {
+            return new People(await PersonAsync(BuiltInRoles.Sender, Side.Office), await PersonAsync(BuiltInRoles.Inspector, Side.Plant), await PersonAsync(BuiltInRoles.Approver, Side.Plant), await PersonAsync(BuiltInRoles.Collector, Side.Plant));
+
+            async Task<IAccess> PersonAsync(string role, Side side) => (await server.Get<IAccessFactory>().ForUserAsync((await server.CreatePersonAsync(role, [side], await server.BuiltInRoleAsync(role))).Id, side))!;
+        }
+    }
+
+    private static async Task<ReadyShipment> ReadyShipmentAsync(InspectionServer s, params string[] names) => await ReadyShipmentAsync(s, await People.InviteAsync(s.Server), names);
+
     /// <summary>Eine freigegebene Sendung, die bereitliegt; was sich nicht prüfen ließ, ist mit einer Ausnahme weitergegeben.</summary>
-    private static async Task<ReadyShipment> ReadyShipmentAsync(InspectionServer s, params string[] names)
+    private static async Task<ReadyShipment> ReadyShipmentAsync(InspectionServer s, People people, params string[] names)
     {
         var server = s.Server;
         var (shipments, approvals) = (server.Get<ShipmentService>(), server.Get<ApprovalService>());
-        var (sender, ivo, frank, paul) = (await PersonAsync(BuiltInRoles.Sender, Side.Office), await PersonAsync(BuiltInRoles.Inspector, Side.Plant), await PersonAsync(BuiltInRoles.Approver, Side.Plant), await PersonAsync(BuiltInRoles.Collector, Side.Plant));
+        var (sender, ivo, frank, _) = people;
         var draft = await shipments.CreateAsync(sender, new ShipmentDraft { RouteId = s.Route.Id, Subject = "Rezept 12", Purpose = "Neue Sorte" });
         foreach (var name in names)
         {
@@ -255,18 +380,18 @@ public sealed class WholeFlowTests
             var file = await shipments.AddFileAsync(sender, draft.Id, new ShipmentFileInput(name, content.Length));
             await shipments.AppendAsync(sender, draft.Id, file.Position, 0, content, VaultTests.Sha(content));
         }
-        var ready = new ReadyShipment(s, (await shipments.SubmitAsync(sender, draft.Id)).Id, names.Length, paul);
+        var ready = new ReadyShipment(s, (await shipments.SubmitAsync(sender, draft.Id)).Id, names.Length, people);
         ShipmentInfo now = null!;
-        await InspectionServer.WaitAsync(async () => (now = await ready.NowAsync()).State is ShipmentState.Held or ShipmentState.AwaitingApproval, () => $"Die Sendung ist {now.State}.");
+        await InspectionServer.WaitAsync(async () => (now = await ready.NowAsync()).State is ShipmentState.Held or ShipmentState.AwaitingApproval or ShipmentState.Available, () => $"Die Sendung ist {now.State}.");
         if (now.State == ShipmentState.Held) now = await approvals.ExceptAsync(ivo, ready.Id, new DecisionInput(now.Version, "Ist bekannt"));
-        await approvals.ApproveAsync(frank, ready.Id, new DecisionInput(now.Version));
+        if (now.State == ShipmentState.AwaitingApproval) await approvals.ApproveAsync(frank, ready.Id, new DecisionInput(now.Version));
         return ready;
-
-        async Task<IAccess> PersonAsync(string role, Side side) => (await server.Get<IAccessFactory>().ForUserAsync((await server.CreatePersonAsync(role, [side], await server.BuiltInRoleAsync(role))).Id, side))!;
     }
 
-    private sealed record ReadyShipment(InspectionServer Inspection, string Id, int Files, IAccess Collector)
+    private sealed record ReadyShipment(InspectionServer Inspection, string Id, int Files, People People)
     {
+        public IAccess Collector => People.Collector;
+
         public async Task<ShipmentInfo> NowAsync() => (await Inspection.Server.Db.ReadAsync(r => Inspection.Server.Get<ShipmentService>().GetAsync(r, Id)))!;
 
         public Task<ReleaseResult> CheckAsync() => Inspection.Server.Db.ReadAsync(r => Inspection.Server.Get<IReleaseGate>().CheckAsync(r, Collector, Id));

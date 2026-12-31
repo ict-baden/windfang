@@ -76,12 +76,33 @@ internal sealed class InspectionService(Db db, IRoutes routes, Audit.IAuditLog a
             }
             // Beim Wiederholen bleibt stehen, was schon ein Ergebnis hat
             if (cause == InspectionCause.Retry && known is { StateValue: InspectionState.Done, NextAt: 0 }) continue;
-            // Was der neue Lauf klärt, braucht der alte nicht mehr zu wiederholen
-            if (known is { NextAt: > 0 }) await tx.ExecuteAsync("UPDATE inspections SET next_at = 0 WHERE id = @Id", new { known.Id });
-            var now = clock.UnixMs;
-            await tx.ExecuteAsync(
-                "INSERT INTO inspections (id, shipment_id, shipment_file_id, run, cause, state, created_at, attempts, next_at) VALUES (@id, @shipmentId, @file, @run, @cause, 'queued', @now, 0, @next)",
-                new { id = Ids.New(), shipmentId, file = file.Id, run = (known?.Run ?? 0) + 1, cause = EnumText.Of(cause), now, next = urgent ? 0 : now });
+            await AddRunAsync(tx, file, known, cause, urgent);
+        }
+        tx.AfterCommit(signal.Wake);
+    }
+
+    private async Task AddRunAsync(DbTx tx, ShipmentFileInfo file, RunRow? known, InspectionCause cause, bool urgent)
+    {
+        // Was der neue Lauf klärt, braucht der alte nicht mehr zu wiederholen
+        if (known is { NextAt: > 0 }) await tx.ExecuteAsync("UPDATE inspections SET next_at = 0 WHERE id = @Id", new { known.Id });
+        var now = clock.UnixMs;
+        await tx.ExecuteAsync(
+            "INSERT INTO inspections (id, shipment_id, shipment_file_id, run, cause, state, created_at, attempts, next_at) VALUES (@id, @ShipmentId, @file, @run, @cause, 'queued', @now, 0, @next)",
+            new { id = Ids.New(), file.ShipmentId, file = file.Id, run = (known?.Run ?? 0) + 1, cause = EnumText.Of(cause), now, next = urgent ? 0 : now });
+    }
+
+    public async Task RenewAsync(DbTx tx, string shipmentId)
+    {
+        await LockAsync(tx, shipmentId);
+        if (await Shipments.GetAsync(tx, shipmentId) is not { State: ShipmentState.Available or ShipmentState.Collected }) return; // hat sich gerade geändert
+        var latest = (await LatestAsync(tx, [shipmentId])).ToDictionary(r => r.ShipmentFileId, StringComparer.Ordinal);
+        var scans = await ScansAsync(tx, latest.Values.Select(r => r.Id));
+        var required = Required(await ScannerState.LoadAsync(tx, clock));
+        foreach (var file in await Shipments.FilesAsync(tx, shipmentId))
+        {
+            var known = latest.GetValueOrDefault(file.Id);
+            if (known?.IsOpen == true) await tx.ExecuteAsync("UPDATE inspections SET next_at = 0 WHERE id = @Id AND state = 'queued' AND next_at > 0", new { known.Id });
+            else if (known is not { StateValue: InspectionState.Done, NextAt: 0 } || !IsCurrent(known, scans[known.Id], required)) await AddRunAsync(tx, file, known, InspectionCause.NewSignatures, urgent: true);
         }
         tx.AfterCommit(signal.Wake);
     }

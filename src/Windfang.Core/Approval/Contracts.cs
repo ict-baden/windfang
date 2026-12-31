@@ -68,17 +68,20 @@ public enum ReleaseForm
 /// <summary>Die eine Stelle, die über <see cref="ReleaseForm"/> entscheidet, für Datenbank und Paket gleich.</summary>
 internal static class ReleaseForms
 {
-    /// <summary>Aus der Datenbank und aus einem Paket: alle Entscheidungen nach Zeit und die Urteile aller Dateien.</summary>
-    public static ReleaseForm Of(IEnumerable<(DecisionKind Kind, ActorKind Person)> decisions, IEnumerable<Verdict?> verdicts)
+    /// <summary>Aus der Datenbank und aus einem Paket.</summary>
+    /// <param name="decisions">Alle Entscheidungen nach Zeit.</param>
+    /// <param name="verdicts">Urteile aller Dateien.</param>
+    /// <param name="covered">Die Ausnahmen decken den heutigen Befund (<see cref="IApprovals.IsExceptedAsync"/>). Beim Herausgeben und beim Bereitlegen ist das schon geprüft.</param>
+    public static ReleaseForm Of(IEnumerable<(DecisionKind Kind, ActorKind Person)> decisions, IEnumerable<Verdict?> verdicts, bool covered = true)
     {
         var all = decisions.ToList();
         var last = all.LastOrDefault(d => d.Kind is DecisionKind.Approved or DecisionKind.Declined or DecisionKind.Emergency, (Kind: DecisionKind.Declined, Person: ActorKind.System));
-        return Of(last.Kind, last.Person == ActorKind.System, all.Any(d => d.Kind == DecisionKind.Exception), verdicts.Max(v => v ?? Verdict.Blocked));
+        return Of(last.Kind, last.Person == ActorKind.System, covered && all.Any(d => d.Kind == DecisionKind.Exception), verdicts.Max(v => v ?? Verdict.Blocked));
     }
 
     /// <param name="last">Letzte Freigabe, Ablehnung oder Notfreigabe.</param>
     /// <param name="byServer">Sie kam vom Server, nicht von einem Menschen.</param>
-    /// <param name="excepted">Es gibt eine Ausnahme.</param>
+    /// <param name="excepted">Zu jeder nicht prüfbaren Datei gibt es eine Ausnahme, die für ihren heutigen Befund gilt. Irgendeine genügt nicht.</param>
     /// <param name="worst">Schlechtestes Urteil über die Dateien.</param>
     public static ReleaseForm Of(DecisionKind last, bool byServer, bool excepted, Verdict worst) => (last, worst) switch
     {

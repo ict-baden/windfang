@@ -41,16 +41,7 @@ internal sealed class PickupService(Db db, IServiceProvider services, IVault vau
     {
         var gate = services.GetService<IReleaseGate>() ?? throw CommonErrors.NotFound.Error(); // ohne Freigabestelle gibt es nichts abzuholen
         var result = await db.ReadAsync(r => gate.CheckAsync(r, access, shipmentId), ct);
-        if (result.Refusal == ReleaseRefusal.Outdated)
-        {
-            var inspections = services.GetRequiredService<IInspections>();
-            await db.WriteAsync(async tx =>
-            {
-                await ShipmentStore.LockAsync(tx, shipmentId);
-                var newest = (await inspections.RunsAsync(tx, shipmentId)).GroupBy(run => run.FileId, StringComparer.Ordinal).Select(file => file.MaxBy(run => run.Run)!);
-                if (!newest.Any(run => run.State is InspectionState.Queued or InspectionState.Running)) await inspections.EnqueueAsync(tx, shipmentId, InspectionCause.NewSignatures);
-            }, ct);
-        }
+        if (result.Refusal == ReleaseRefusal.Outdated) await db.WriteAsync(tx => services.GetRequiredService<IInspections>().RenewAsync(tx, shipmentId), ct);
         return result.Require();
     }
 

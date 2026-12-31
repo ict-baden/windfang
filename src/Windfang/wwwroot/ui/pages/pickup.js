@@ -41,7 +41,9 @@ export default {
     }
 
     function pickCard(s) {
-      const ready = s.state === 'available' || s.state === 'collected';
+      // Deckt die Freigabe den heutigen Befund nicht mehr, gibt der Server nichts mehr heraus; warum, steht im Kasten darüber
+      const outdated = s.release === 'outdated';
+      const ready = (s.state === 'available' || s.state === 'collected') && !outdated;
       const got = s.state === 'collected';
       const left = got ? null : deadline(s.expiresAt);
       const message = h('div', { class: 'pick-message' });
@@ -59,7 +61,7 @@ export default {
         h('p', { class: 'pick-purpose' }, s.purpose),
         h('p', { class: 'muted pick-meta' }, t('pickup.from', { name: s.sender.name, amount: amountText(s.files.length, s.size) })),
         releaseLine(s),
-        ready ? h('div', { class: 'pick-actions' }, get, pack) : notice('info', t('pickup.gone', { state: stateName(s.state) })), message, more);
+        ready ? h('div', { class: 'pick-actions' }, get, pack) : outdated ? null : notice('info', t('pickup.gone', { state: stateName(s.state) })), message, more);
     }
 
     const fetchAll = (s, b, message) => start(s, s.files.map(f => downloadPath(s.id, f.position)), b, message);

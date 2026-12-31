@@ -59,7 +59,7 @@ windfang send <file or folder> --server <url> --route <name> --reason <text>
 | Option | |
 |---|---|
 | `--reason <text>` | what the files are for. Whoever approves decides by this. |
-| `--subject <text>` | title of the shipment; by default the name of the file or folder. A folder with more than 200 files becomes several shipments, numbered (1/3), (2/3) … |
+| `--subject <text>` | title of the shipment; by default the name of the file or folder. A folder with more than 200 files, or with more than the route allows in one shipment, becomes several shipments, numbered (1/3), (2/3) … |
 | `--then move` | afterwards move the files into `sent/<number>` next to them |
 | `--then delete` | afterwards delete them |
 | `--wait` | wait until the shipment is ready, held or refused |

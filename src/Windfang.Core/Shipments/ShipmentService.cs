@@ -39,8 +39,7 @@ internal sealed class ShipmentService(Db db, IServiceProvider services, IVault v
         (SELECT COUNT(*) FROM shipment_files f WHERE f.shipment_id = s.id AND f.verdict IS NULL) AS unjudged,
         (SELECT MAX(CASE f.verdict WHEN 'blocked' THEN 3 WHEN 'unchecked' THEN 2 WHEN 'notice' THEN 1 ELSE 0 END) FROM shipment_files f WHERE f.shipment_id = s.id) AS worst,
         (SELECT d.kind FROM approval_decisions d WHERE d.shipment_id = s.id AND d.kind IN ('approved', 'declined', 'emergency') ORDER BY d.decided_at DESC, d.id DESC LIMIT 1) AS released_as,
-        (SELECT d.person FROM approval_decisions d WHERE d.shipment_id = s.id AND d.kind IN ('approved', 'declined', 'emergency') ORDER BY d.decided_at DESC, d.id DESC LIMIT 1) AS released_by,
-        (SELECT COUNT(*) FROM approval_decisions d WHERE d.shipment_id = s.id AND d.kind = 'exception') AS exceptions
+        (SELECT d.person FROM approval_decisions d WHERE d.shipment_id = s.id AND d.kind IN ('approved', 'declined', 'emergency') ORDER BY d.decided_at DESC, d.id DESC LIMIT 1) AS released_by
         """, "shipments s JOIN routes r ON r.id = s.route_id", id: "s.id")
         .Number("number", "s.number").Token("state", "s.state").Token("route", "s.route_id").Token("from", "r.from_side").Token("to", "r.to_side").Token("sender", "s.sender_id").Text("senderName", SenderName).Text("subject", "s.subject")
         .Flag("own", "CASE WHEN s.sender_id = @me THEN 1 ELSE 0 END").Time("createdAt", "s.created_at").Time("submittedAt", "s.submitted_at", nullable: true).Time("stateSince", "s.state_since").Time("expiresAt", "s.expires_at", nullable: true)
@@ -63,7 +62,7 @@ internal sealed class ShipmentService(Db db, IServiceProvider services, IVault v
     public Task<Page<ShipmentSummary>> ListAsync(IAccess access, ListQuery query, CancellationToken ct = default) => db.ReadAsync(async r =>
     {
         var (where, args) = ShipmentStore.VisibleTo(access);
-        return (await Definition.PageAsync<Row>(r, query, where, args)).Select(row => row.ToSummary(access));
+        return (await PageAsync(r, query, where, args)).Select(row => row.ToSummary(access));
     }, ct);
 
     /// <summary>Was auf dieser Seite für den Handelnden zum Abholen bereitliegt, auch schon Abgeholtes, solange die Frist läuft; mit Dateien.</summary>
@@ -73,7 +72,7 @@ internal sealed class ShipmentService(Db db, IServiceProvider services, IVault v
         return await db.ReadAsync(async r =>
         {
             var args = new { me = access.Actor.Id ?? "", collect = JsonList.Of(access.RoutesWith(RouteRight.Collect)), now = clock.UnixMs };
-            var page = await Definition.PageAsync<Row>(r, query with { Sort = query.Sort ?? "-stateSince" }, "s.route_id {IN collect} AND s.state IN ('available', 'collected') AND s.expires_at > @now", args);
+            var page = await PageAsync(r, query with { Sort = query.Sort ?? "-stateSince" }, "s.route_id {IN collect} AND s.state IN ('available', 'collected') AND s.expires_at > @now", args);
             var files = await ShipmentStore.FilesAsync(r, page.Items.Select(i => i.Id));
             return page.Select(row => new PickupCard(row.ToSummary(access)) { Files = [.. files[row.Id].Select(f => ShipmentFileView.Of(f, BlobState.Sealed, f.Size))] });
         }, ct);
@@ -83,7 +82,7 @@ internal sealed class ShipmentService(Db db, IServiceProvider services, IVault v
     public Task<ShipmentDetail> DetailAsync(IAccess access, string shipmentId, CancellationToken ct = default) => db.ReadAsync(async r =>
     {
         var shipment = await RequireAsync(r, access, shipmentId);
-        var summary = (await Definition.PageAsync<Row>(r, new ListQuery(), "s.id = @shipmentId", new { me = access.Actor.Id ?? "", shipmentId })).Items.Single().ToSummary(access);
+        var summary = (await PageAsync(r, new ListQuery(), "s.id = @shipmentId", new { me = access.Actor.Id ?? "", shipmentId })).Items.Single().ToSummary(access);
         var files = new List<ShipmentFileView>();
         foreach (var file in await FilesAsync(r, shipmentId)) files.Add(await ViewAsync(r, file));
         var approvals = services.GetService<IApprovals>();
@@ -92,9 +91,17 @@ internal sealed class ShipmentService(Db db, IServiceProvider services, IVault v
             ManifestSha256 = shipment.ManifestSha256, Files = files, Events = await EventsAsync(r, shipmentId), Pickups = await PickupsAsync(r, shipmentId),
             Inspections = services.GetService<IInspections>() is { } inspections ? await inspections.RunsAsync(r, shipmentId) : [], Decisions = approvals is null ? [] : await approvals.DecisionsAsync(r, shipmentId),
             Options = approvals is null ? null : await approvals.OptionsAsync(r, access, shipmentId), CanRecall = RecallRefusal(access, shipment) is null,
-            CanCollect = access.HasOnRoute(shipment.RouteId, RouteRight.Collect) && shipment.State is ShipmentState.Available or ShipmentState.Collected && shipment.ExpiresAt > clock.Now,
+            CanCollect = access.HasOnRoute(shipment.RouteId, RouteRight.Collect) && summary.Release is not (null or ReleaseForm.Outdated) && shipment.ExpiresAt > clock.Now,
         };
     }, ct);
+
+    /// <summary>Eine Seite der Liste. Ob eine Ausnahme den heutigen Befund noch deckt, weiß nur das Modul <c>approval</c>; gefragt wird es nur, wo es darauf ankommt, und das ist selten.</summary>
+    private async Task<Page<Row>> PageAsync(DbSession session, ListQuery query, string where, object args)
+    {
+        var page = await Definition.PageAsync<Row>(session, query, where, args);
+        if (services.GetService<IApprovals>() is { } approvals) foreach (var row in page.Items.Where(row => row.NeedsException)) row.Excepted = await approvals.IsExceptedAsync(session, row.Id);
+        return page;
+    }
 
     public async Task<ShipmentInfo> CreateAsync(IAccess access, ShipmentDraft input, CancellationToken ct = default)
     {
@@ -399,11 +406,18 @@ internal sealed class ShipmentService(Db db, IServiceProvider services, IVault v
         public int? Worst { get; set; }
         public string? ReleasedAs { get; set; }
         public string? ReleasedBy { get; set; }
-        public int Exceptions { get; set; }
 
-        private ReleaseForm? Release => EnumText.Parse<ShipmentState>(State) is not (ShipmentState.Available or ShipmentState.Collected) ? null
+        /// <summary>Jede nicht prüfbare Datei deckt eine Ausnahme; steht nur fest, wenn <see cref="NeedsException"/> gilt.</summary>
+        public bool Excepted { get; set; }
+
+        private bool IsOut => EnumText.Parse<ShipmentState>(State) is ShipmentState.Available or ShipmentState.Collected;
+
+        /// <summary>Es ist herausgegeben, und etwas darin ließ sich nicht prüfen.</summary>
+        public bool NeedsException => IsOut && Worst == (int)IctBaden.Inspection.Verdict.Unchecked;
+
+        private ReleaseForm? Release => !IsOut ? null
             : ReleasedAs is null || Worst is null || Unjudged > 0 ? ReleaseForm.Outdated
-            : ReleaseForms.Of(EnumText.Parse<DecisionKind>(ReleasedAs), PrincipalRef.FromColumn(ReleasedBy)!.Kind == ActorKind.System, Exceptions > 0, (Verdict)Worst.Value);
+            : ReleaseForms.Of(EnumText.Parse<DecisionKind>(ReleasedAs), PrincipalRef.FromColumn(ReleasedBy)!.Kind == ActorKind.System, Excepted, (Verdict)Worst.Value);
 
         public ShipmentSummary ToSummary(IAccess access) => new()
         {

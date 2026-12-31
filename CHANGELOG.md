@@ -7,7 +7,7 @@ All notable changes to Windfang are documented here. Format: [Keep a Changelog](
 ### Changed
 
 - **Mails, the page *Collect*, the shipment, the slip and `windfang verify` say how a shipment really got through,** in the same words everywhere. “Checked and approved” only appears where both are true; after an exception, an emergency release or without an approval it says so and names the files that could not be checked.
-- `windfang send` makes several shipments out of a folder with more than 200 files, or with names that differ only in upper and lower case. Before, such a folder was never handed in.
+- `windfang send` makes several shipments out of a folder with more than 200 files, with more than the route allows in one shipment, or with names that differ only in upper and lower case. Before, such a folder was never handed in. A single file that is too large for the route stays where it is and is named; the others are handed in, and the command ends with 1.
 - `windfang fetch` treats a shipment as done if its folder or package is already there with the same contents, for example after a backup was restored.
 - **Large files take turns at the scanner:** from 100 MB on one after the other, smaller ones beside them. Two large archives at once could take all the memory of ClamAV.
 - **The example for ClamAV** plans 6 GB instead of 4, starts again by itself if `clamd` ends, and fetches the signatures in a container of its own. If you use it, take over the new Compose file.
@@ -18,6 +18,11 @@ All notable changes to Windfang are documented here. Format: [Keep a Changelog](
 
 - **Scanners now see what is inside an archive or document, not only its packaging.** ClamAV 1.4.7 answered `OK` to the EICAR test file in small ZIP files with ZIP64 sizes, in 7z files with BZip2, Deflate or newer filters, in some TAR and GZ files and in others, and Windfang let them pass. Every scanner now gets each unpacked part as well as the whole file. Archives and documents take up to about twice as long for it. [Which ways of packing](docs/scanners.md#what-clamav-keeps-quiet-about)
 - **A vault on a drive that is not connected no longer counts as lost.** After a restore, an empty mount point made the server destroy the keys of all files. The vault now carries an identifier that matches the database. If it is missing, nothing is deleted, shipments wait, and the log, a notice and `windfang status` say what to do. An administrator can [give up a vault that is really lost](docs/backup.md#the-vault-is-missing).
+- **Whoever has collected some of the files is always warned about a later finding,** also if the shipment waited for an approval or was held in between. Before, only the sender got a mail then, and there was no critical event.
+- **What somebody wants to collect is checked first after new signatures.** It used to wait behind everything else that was being renewed. What lies ready is now renewed before what has been collected already.
+- If new signatures arrived while an archive was being checked, the old ones could count as the newest for up to a minute. The archive could be collected in that time, and others were checked twice.
+- Checks wait while the vault is not connected and go on as soon as it is back. Before, each attempt counted as a failure, and the next one could be six hours away.
+- A collected shipment no longer says “passed on with an exception” if a later check could not check another file, about which nobody has decided.
 - Mails and webhooks no longer contain a broken link while the addresses of office and plant have not been entered (Linux).
 - **After the clock of the server had been ahead for a while,** Windfang believed what it had noted about a scanner in that time until that date came: a missing scanner looked ready, a healthy one stayed blocked, and a shipment could leave without the check with new signatures. Such notes no longer count. For the same reason sessions from that time end, and an emergency release from that time can be acknowledged.
 - A full disk is called that (`WFG-1022`) instead of “the database cannot be reached”, and `WFG-3001` says that the reserve is already taken off.

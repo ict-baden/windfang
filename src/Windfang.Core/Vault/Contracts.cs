@@ -67,6 +67,9 @@ public interface IVault
     /// <summary>Vernichtet den Schlüssel in dieser Transaktion; die Datei verschwindet danach. Auch für Uploads, die niemand beendet.</summary>
     Task EraseAsync(DbTx tx, string blobId);
 
+    /// <summary>Der richtige Ordner ist da. Sonst lässt sich nichts ablegen und nichts lesen, und das sagt nichts über die Inhalte.</summary>
+    Task<bool> IsReadyAsync(DbSession session);
+
     /// <summary>Platz.</summary>
     Task<VaultSpace> SpaceAsync(CancellationToken ct = default);
 }

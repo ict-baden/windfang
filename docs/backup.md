@@ -51,7 +51,7 @@ After a restore
 The vault contains a small file, `tresor-kennung`, with an identifier that is also in the database. If the file is missing or holds another identifier, the folder is not the vault of this server. Most often a drive is not connected, and only its empty mount point is there. Then
 
 - the server deletes nothing and destroys no key, neither after a restore nor in its hourly cleanup;
-- nothing can be handed in, checked or collected. Shipments that are being checked are held for a technical reason and tried again by themselves. The time limits of shipments go on;
+- nothing can be handed in, checked or collected. Shipments that are being checked wait and go on by themselves a few seconds after the vault is back. The time limits of shipments go on;
 - the log, a notice in the administration and `windfang status` (exit code 4) say so.
 
 **Connect the drive again,** or correct `vaultFolder`. No restart is needed for the drive. After a restore, the server then finds out within an hour which files are really missing, and ends their shipments.

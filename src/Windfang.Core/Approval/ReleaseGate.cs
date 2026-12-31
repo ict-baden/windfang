@@ -41,14 +41,7 @@ public sealed class ReleaseDesk(Db db, IReleaseGate gate, IServiceProvider servi
     public async Task<ReleaseTicket> RequireAsync(IAccess access, string shipmentId, CancellationToken ct = default)
     {
         var result = await db.ReadAsync(r => gate.CheckAsync(r, access, shipmentId), ct);
-        if (result.Refusal == ReleaseRefusal.Outdated) await ReinspectAsync(shipmentId, ct);
+        if (result.Refusal == ReleaseRefusal.Outdated) await db.WriteAsync(tx => new ApprovalPeers(services).Inspections.RenewAsync(tx, shipmentId), ct);
         return result.Require();
     }
-
-    private Task ReinspectAsync(string shipmentId, CancellationToken ct) => db.WriteAsync(async tx =>
-    {
-        var inspections = new ApprovalPeers(services).Inspections;
-        var waiting = (await inspections.RunsAsync(tx, shipmentId)).Any(r => r.State is InspectionState.Queued or InspectionState.Running);
-        if (!waiting && !await inspections.IsCurrentAsync(tx, shipmentId)) await inspections.EnqueueAsync(tx, shipmentId, InspectionCause.NewSignatures);
-    }, ct);
 }

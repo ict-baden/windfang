@@ -174,6 +174,8 @@ public sealed class FakeVault(TimeProvider time) : IVault
         return blob with { State = BlobState.Erased };
     });
 
+    public Task<bool> IsReadyAsync(DbSession session) => Task.FromResult(true);
+
     public Task<VaultSpace> SpaceAsync(CancellationToken ct = default)
     {
         lock (_blobs) return Task.FromResult(new VaultSpace(FreeBytes, _blobs.Values.Where(b => b.Blob.State == BlobState.Uploading).Sum(b => b.Blob.Size - b.Blob.Received), _blobs.Values.Sum(b => b.Content.Length)));
@@ -487,6 +489,8 @@ public sealed class FakeInspections(IServiceProvider services, TimeProvider time
         if (next == ShipmentState.AwaitingApproval && services.GetService<IApprovals>() is { } approvals) await approvals.InspectedAsync(tx, shipmentId);
     }
 
+    public Task RenewAsync(DbTx tx, string shipmentId) => EnqueueAsync(tx, shipmentId, InspectionCause.NewSignatures);
+
     public async Task<bool> IsCurrentAsync(DbSession session, string shipmentId) =>
         Current && (await services.GetRequiredService<IShipments>().FilesAsync(session, shipmentId)).All(f => f.Verdict is not (null or Verdict.Blocked));
 
@@ -617,7 +621,7 @@ public sealed class FakeEvidence(Db db, IShipments shipments, IRoutes routes, II
         return new ShipmentEvidence
         {
             Shipment = shipment, RouteName = route.Name, From = route.From, To = route.To, Files = await shipments.FilesAsync(session, shipment.Id), Inspections = await inspections.RunsAsync(session, shipment.Id),
-            Decisions = await approvals.DecisionsAsync(session, shipment.Id), Events = await shipments.EventsAsync(session, shipment.Id),
+            Decisions = await approvals.DecisionsAsync(session, shipment.Id), Excepted = await approvals.IsExceptedAsync(session, shipment.Id), Events = await shipments.EventsAsync(session, shipment.Id),
             Pickups = [.. all.Pickups.Where(p => p.Ticket.ShipmentId == shipment.Id).Select(p => new EvidencePickup(p.Ticket.IssuedAt, p.Ticket.Actor.ToRef(), p.Ticket.Actor.Address, p.Form, p.Ticket.Files.Count, p.Files.Values.Count(f => f.Complete), p.Files.Values.Count(f => f.Confirmed)))],
         };
     }
@@ -637,6 +641,31 @@ public sealed class FakeInspector : IFileInspector
         lock (Seen) Seen.Add((fileName, policy));
         var buffer = new byte[64 * 1024];
         for (long offset = 0; await content.ReadAsync(offset, buffer, ct) is > 0 and var read; offset += read) ct.ThrowIfCancellationRequested();
+        var findings = Findings(fileName);
+        return new InspectionReport(findings.Select(f => f.Verdict).DefaultIfEmpty(Verdict.Allowed).Max(), "test", findings, true, "test-1");
+    }
+}
+
+/// <summary>Prüf-Engine, die jede Datei festhält, bis der Test sie weiterlässt.</summary>
+public sealed class GatedInspector : IFileInspector
+{
+    /// <summary>Begonnene Prüfungen in ihrer Reihenfolge.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<string> Seen { get; } = [];
+
+    /// <summary>Diese Datei darf weiter; Vorgabe: jede.</summary>
+    public Func<string, bool> IsOpen { get; set; } = _ => true;
+
+    /// <summary>Befunde je Dateiname, festgestellt nach dem Warten; Vorgabe: keine.</summary>
+    public Func<string, IReadOnlyList<Finding>> Findings { get; set; } = _ => [];
+
+    /// <summary>Gibt den Inhalt vor dem Warten auch als ausgepacktes Stück an die Scanner.</summary>
+    public bool Unpacks { get; set; }
+
+    public async Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, IUnpackedReceiver? unpacked, CancellationToken ct)
+    {
+        if (Unpacks && unpacked is not null) await unpacked.ReceiveAsync(content, ct);
+        Seen.Enqueue(fileName);
+        while (!IsOpen(fileName)) await Task.Delay(10, ct);
         var findings = Findings(fileName);
         return new InspectionReport(findings.Select(f => f.Verdict).DefaultIfEmpty(Verdict.Allowed).Max(), "test", findings, true, "test-1");
     }

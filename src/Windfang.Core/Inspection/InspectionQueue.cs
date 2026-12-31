@@ -46,6 +46,7 @@ internal sealed class InspectionQueue(
     private long _turn;
     private long _sweptAt;
     private string? _sweptStamps;
+    private volatile bool _vaultAway;
 
     /// <summary>Dateien zugleich. Jede braucht einen Hilfsprozess mit bis zu 1 GB Speicher.</summary>
     private int Slots => _times.Slots;
@@ -57,9 +58,12 @@ internal sealed class InspectionQueue(
         {
             try
             {
-                await RetryAsync(stoppingToken);
-                await RenewAsync(stoppingToken);
-                while (_running.Count < Slots && await ClaimAsync(stoppingToken) is { } run) Start(run, stoppingToken);
+                if (await HasVaultAsync(stoppingToken))
+                {
+                    await RetryAsync(stoppingToken);
+                    await RenewAsync(stoppingToken);
+                    while (_running.Count < Slots && await ClaimAsync(stoppingToken) is { } run) Start(run, stoppingToken);
+                }
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
@@ -88,6 +92,25 @@ internal sealed class InspectionQueue(
     }
 
     // ---------- Wiederholen und erneuern ----------
+
+    /// <summary>
+    /// Ohne den Tresor beginnt nichts: Jeder Versuch scheiterte, und mit jedem würde die Pause bis zum nächsten länger. Ist er wieder da, kommt gleich an die Reihe, was noch auf einen späteren
+    /// Versuch wartet, so wie bei der Rückkehr eines Scanners.
+    /// </summary>
+    private async Task<bool> HasVaultAsync(CancellationToken ct)
+    {
+        if (!await db.ReadAsync(r => Vault.IsReadyAsync(r), ct))
+        {
+            if (!_vaultAway) log.LogWarning("Der Tresor ist nicht da. Bis er zurück ist, warten alle Prüfungen.");
+            _vaultAway = true;
+            return false;
+        }
+        if (!_vaultAway) return true;
+        await db.WriteAsync(tx => tx.ExecuteAsync("UPDATE inspections SET next_at = @now WHERE state = 'failed' AND next_at > @now", new { now = clock.UnixMs }), ct);
+        _vaultAway = false;
+        log.LogInformation("Der Tresor ist wieder da; die Prüfungen gehen weiter.");
+        return true;
+    }
 
     /// <summary>
     /// Versucht wieder, was technisch scheiterte und an der Reihe ist. Solange ein Pflicht-Scanner fehlt, geschieht nichts: Es käme dasselbe heraus, und die Zeitleiste liefe voll.
@@ -183,6 +206,9 @@ internal sealed class InspectionQueue(
         public string Owner { get; set; } = "";
 
         public long Size { get; set; }
+
+        /// <summary>0: Jemand wartet darauf. 1: Bereitliegendes, das im Hintergrund erneuert wird. 2: dasselbe für schon Abgeholtes, das selten noch einmal jemand braucht.</summary>
+        public int Background { get; set; }
     }
 
     private async Task<Claimed?> ClaimAsync(CancellationToken ct)
@@ -194,18 +220,18 @@ internal sealed class InspectionQueue(
         // Je Absender nur seine nächsten: Wer 200 große Dateien schickt, soll niemanden hinter sich stundenlang aufhalten
         var waiting = await db.ReadAsync(r => r.QueryAsync<WaitingRow>(
             """
-            SELECT id, shipment_id, shipment_file_id, run, cause, state, attempts, next_at, owner, size FROM (
+            SELECT id, shipment_id, shipment_file_id, run, cause, state, attempts, next_at, owner, size, background FROM (
                 SELECT i.id, i.shipment_id, i.shipment_file_id, i.run, i.cause, i.state, i.attempts, i.next_at, i.created_at, COALESCE(s.sender_id, i.shipment_id) AS owner, COALESCE(f.size, 0) AS size,
-                    CASE WHEN i.cause = 'newSignatures' AND i.next_at > 0 THEN 1 ELSE 0 END AS background,
-                    ROW_NUMBER() OVER (PARTITION BY COALESCE(s.sender_id, i.shipment_id), CASE WHEN i.cause = 'newSignatures' AND i.next_at > 0 THEN 1 ELSE 0 END ORDER BY i.next_at, i.created_at, i.id) AS place
+                    CASE WHEN i.cause <> 'newSignatures' OR i.next_at = 0 THEN 0 WHEN s.state = 'collected' THEN 2 ELSE 1 END AS background,
+                    ROW_NUMBER() OVER (PARTITION BY COALESCE(s.sender_id, i.shipment_id), CASE WHEN i.cause <> 'newSignatures' OR i.next_at = 0 THEN 0 WHEN s.state = 'collected' THEN 2 ELSE 1 END ORDER BY i.next_at, i.created_at, i.id) AS place
                 FROM inspections i LEFT JOIN shipments s ON s.id = i.shipment_id LEFT JOIN shipment_files f ON f.id = i.shipment_file_id
                 WHERE (i.state = 'queued' OR (i.state = 'running' AND (i.next_at <= @now OR i.next_at > @latest))) AND COALESCE(f.size, 0) < @smaller
             ) w WHERE place <= @most ORDER BY background, place, next_at, created_at, id LIMIT 200
             """, new { now = clock.UnixMs, latest = clock.Now + 2 * _times.Claim, most = Slots + 1, smaller }), ct);
         // Reihum: zuerst, wer gerade am wenigsten Plätze hat, dann, wer am längsten nicht dran war
         var busy = _running.Values.CountBy(r => r.Owner).ToDictionary(StringComparer.Ordinal);
-        var ordered = waiting.OrderBy(IsBackground).ThenBy(r => busy.GetValueOrDefault(r.Owner)).ThenBy(r => _served.GetValueOrDefault(r.Owner));
-        foreach (var run in ordered.Where(r => !_running.ContainsKey(r.Id) && !(reserve && IsBackground(r))))
+        var ordered = waiting.OrderBy(r => r.Background).ThenBy(r => busy.GetValueOrDefault(r.Owner)).ThenBy(r => _served.GetValueOrDefault(r.Owner));
+        foreach (var run in ordered.Where(r => !_running.ContainsKey(r.Id) && !(reserve && r.Background > 0)))
         {
             var taken = await db.WriteAsync(tx => tx.ExecuteAsync(
                 "UPDATE inspections SET state = 'running', started_at = @now, attempts = attempts + 1, next_at = @until WHERE id = @Id AND state = @State AND attempts = @Attempts",
@@ -219,12 +245,10 @@ internal sealed class InspectionQueue(
         return null;
     }
 
-    private static bool IsBackground(RunRow run) => run.Cause == EnumText.Of(InspectionCause.NewSignatures) && run.NextAt > 0;
-
     private void Start(Claimed claimed, CancellationToken ct)
     {
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _running[claimed.Run.Id] = new Running(RunAsync(), IsBackground(claimed.Run), claimed.Run.Size >= _times.LargeBytes, claimed.Run.Owner);
+        _running[claimed.Run.Id] = new Running(RunAsync(), claimed.Run.Background > 0, claimed.Run.Size >= _times.LargeBytes, claimed.Run.Owner);
         ready.SetResult();
 
         async Task RunAsync()
@@ -259,8 +283,10 @@ internal sealed class InspectionQueue(
                 return;
             }
             Announce(work.Shipment);
-            var (report, scans) = claimed.Attempt > MaxAttempts ? (Failure(FindingIds.InspectionCrashed), []) : await ExamineAsync(work, fileInspector, held.Token);
-            await db.WriteAsync(tx => FinishAsync(tx, claimed, work, report, scans), held.Token);
+            var examined = claimed.Attempt > MaxAttempts ? new Examined(Failure(FindingIds.InspectionCrashed), [], clock.Now) : await ExamineAsync(work, fileInspector, held.Token);
+            // Ging dabei der Tresor verloren, sagt das nichts über die Datei: kein Fehlversuch, sie wartet auf ihn
+            if (Judgement.Of(work.File.Name, examined.Report, examined.Scans).Technical && !await HasVaultAsync(held.Token)) await ReleaseAsync(claimed);
+            else await db.WriteAsync(tx => FinishAsync(tx, claimed, work, examined), held.Token);
         }
         catch (Exception) when (ct.IsCancellationRequested)
         {
@@ -277,6 +303,12 @@ internal sealed class InspectionQueue(
 
     private sealed record Work(ShipmentInfo Shipment, ShipmentFileInfo File, RouteInfo Route, InspectionPolicy Policy, IReadOnlyList<ScannerRow> Scanners);
 
+    /// <summary>Was Prüfung und Scanner sagen.</summary>
+    /// <param name="Report">Befund der Prüf-Engine.</param>
+    /// <param name="Scans">Antworten der Scanner.</param>
+    /// <param name="Began">Bevor der erste Scanner etwas zu sehen bekam. Aus der Dauer der Scans lässt sich das nicht errechnen: Auspacken und Warten auf einen Platz fehlen darin.</param>
+    private sealed record Examined(InspectionReport Report, IReadOnlyList<Scan> Scans, DateTimeOffset Began);
+
     private async Task<Work?> LoadAsync(DbSession session, RunRow run)
     {
         var shipment = await Shipments.GetAsync(session, run.ShipmentId);
@@ -285,12 +317,13 @@ internal sealed class InspectionQueue(
         return new Work(shipment, file, route, route.Policy with { CustomTypes = await routes.FileTypesAsync(session) }, await session.QueryAsync<ScannerRow>("SELECT * FROM scanners WHERE enabled = 1 ORDER BY name_key, id"));
     }
 
-    private async Task<(InspectionReport Report, IReadOnlyList<Scan> Scans)> ExamineAsync(Work work, IFileInspector fileInspector, CancellationToken ct)
+    private async Task<Examined> ExamineAsync(Work work, IFileInspector fileInspector, CancellationToken ct)
     {
         await pool.FirstProbesAsync(ct);
         var scanners = await pool.GetAsync(work.Scanners, ct);
         // Kein Eintrag eines Archivs darf größer sein als das, was die Pflicht-Scanner nachweislich ganz lesen
         var policy = ScannerLimits.Apply(work.Policy, work.Scanners.Zip(scanners).Where(s => s.First.Required).Select(s => s.Second).OfType<IScanner>());
+        var began = clock.Now;
         InspectionReport report;
         // Was die Prüfung auspackt, sehen die Scanner einzeln: Zu mancher Verpackung sagen sie „nichts gefunden“, ohne sie geöffnet zu haben
         var unpacked = new UnpackedScans(scanners);
@@ -302,11 +335,11 @@ internal sealed class InspectionQueue(
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             log.LogWarning("Der Inhalt einer Datei von {Number} ließ sich nicht öffnen: {Message}", work.Shipment.Number, ex.Message);
-            return (Failure(FindingIds.InspectionReadFailed), []);
+            return new Examined(Failure(FindingIds.InspectionReadFailed), [], began);
         }
         // Auch was die Regeln schon sperren, sehen die Scanner: Ein Fund ist etwas anderes als ein verbotener Dateityp
         var scans = await Task.WhenAll(work.Scanners.Select((row, i) => ScanAsync(work, row, scanners[i], result => unpacked.With(i, result), ct)));
-        return (report, scans);
+        return new Examined(report, scans, began);
     }
 
     private async Task<Scan> ScanAsync(Work work, ScannerRow row, IScanner? scanner, Func<ScanResult, ScanResult> withUnpacked, CancellationToken ct)
@@ -366,8 +399,9 @@ internal sealed class InspectionQueue(
 
     // ---------- Ergebnis ----------
 
-    private async Task FinishAsync(DbTx tx, Claimed claimed, Work work, InspectionReport report, IReadOnlyList<Scan> scans)
+    private async Task FinishAsync(DbTx tx, Claimed claimed, Work work, Examined examined)
     {
+        var (report, scans, began) = examined;
         await InspectionService.LockAsync(tx, work.Shipment.Id);
         var judgement = Judgement.Of(work.File.Name, report, scans, await IsFinalAsync(tx, work.File.Id, report));
         var now = clock.Now;
@@ -381,7 +415,7 @@ internal sealed class InspectionQueue(
                 next = judgement.Technical ? (now + await PauseAsync(tx, work.File.Id)).ToUnixTimeMilliseconds() : 0,
             });
         if (done != 1) return; // gehört inzwischen einem anderen Knoten, sein Ergebnis zählt
-        foreach (var scan in scans) await SaveAsync(tx, claimed.Run.Id, scan, now);
+        foreach (var scan in scans) await SaveAsync(tx, claimed.Run.Id, scan, began, now);
         if (!judgement.Technical) await Flow.SetResultAsync(tx, work.File.Id, report.TypeId, judgement.Verdict);
         await ConcludeAsync(tx, work);
         events.PublishAfter(tx, ShipmentTopics.Shipments, new { id = work.Shipment.Id }, new EventScope { RouteId = work.Route.Id });
@@ -402,7 +436,7 @@ internal sealed class InspectionQueue(
         return _times.Retries[Math.Min(before, _times.Retries.Count - 1)];
     }
 
-    private async Task SaveAsync(DbTx tx, string runId, Scan scan, DateTimeOffset now)
+    private async Task SaveAsync(DbTx tx, string runId, Scan scan, DateTimeOffset began, DateTimeOffset now)
     {
         var r = scan.Result;
         await tx.ExecuteAsync(
@@ -411,8 +445,8 @@ internal sealed class InspectionQueue(
             VALUES (@runId, @Id, @Name, @outcome, @Threat, @Reason, @EngineVersion, @SignaturesAt, @SignatureStamp, @duration)
             """, new { runId, scan.Id, scan.Name, outcome = EnumText.Of(r.Outcome), r.Threat, r.Reason, r.EngineVersion, r.SignaturesAt, r.SignatureStamp, duration = (long)r.Duration.TotalMilliseconds });
         if (r.EngineVersion is null || (r.Outcome == ScanOutcome.Unchecked && r.Transient)) return;
-        // Der Scan kann neuere Signaturen gesehen haben als die letzte Abfrage. Ohne diesen Vermerk gälte das frische Ergebnis bis zur nächsten als veraltet
-        var began = now - r.Duration;
+        // Der Scan kann neuere Signaturen gesehen haben als die letzte Abfrage. Ohne diesen Vermerk gälte das frische Ergebnis bis zur nächsten als veraltet. Fragte seit dem Beginn schon jemand,
+        // weiß der es besser: Der Stand eines Archivs ist der seines ersten Stücks
         var known = await ScannerChecks.LatestAsync(tx, clock, scan.Id, "x.ready = 1");
         if (known is null || known.SignatureStamp == r.SignatureStamp || known.At >= began) return;
         await tx.ExecuteAsync("INSERT INTO scanner_checks (id, scanner_id, at, ready, engine, signatures_at, signature_stamp) VALUES (@row, @Id, @now, 1, @EngineVersion, @SignaturesAt, @SignatureStamp)",
