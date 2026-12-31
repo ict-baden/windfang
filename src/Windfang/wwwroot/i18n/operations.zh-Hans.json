@@ -72,7 +72,7 @@
   "operations.notice.certificateExpiring": "HTTPS 证书将在 {days} 天后过期（{date}）。",
   "operations.notice.certificateMissing": "目前还无法访问办公侧和生产侧：缺少证书。",
   "operations.notice.collation": "数据库无法识别 Ä 或 É 等字母的大小写。因此搜索可能遗漏条目，名称也可能重复。安装指南介绍了如何正确创建数据库。",
-  "operations.notice.demo": "这是使用示例数据的演示。程序结束后，所有更改都会丢失。",
+  "operations.notice.demo": "这是使用虚构数据的演示，仅供试用。请勿在此放入任何真实内容。",
   "operations.notice.diskLow": "数据文件夹所在磁盘仅剩 {megabytes, number} MB 可用空间。",
   "operations.notice.folderAccounts": "以下账户也可以访问数据文件夹 {folder}，因此可以访问所有机密：{accounts}。如果这并非本意，请将其从文件夹权限中移除。",
   "operations.notice.folderOpen": "此计算机上的其他用户可以读取或更改数据文件夹 {folder}：{groups}。服务器无法取消其访问权限。请更正该文件夹的权限。",

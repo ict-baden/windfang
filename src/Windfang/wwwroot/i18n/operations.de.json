@@ -72,7 +72,7 @@
   "operations.notice.certificateExpiring": "Das HTTPS-Zertifikat läuft in {days, plural, one {# Tag} other {# Tagen}} ab ({date}).",
   "operations.notice.certificateMissing": "Büro- und Anlagenseite erreicht noch niemand: Ihr Zertifikat fehlt.",
   "operations.notice.collation": "Die Datenbank kennt bei Buchstaben wie Ä oder É keine Groß- und Kleinschreibung. Die Suche übersieht dann Einträge, und Namen können doppelt vorkommen. Wie man die Datenbank richtig anlegt, steht in der Installationsanleitung.",
-  "operations.notice.demo": "Das ist eine Vorführung mit Beispieldaten. Beim Beenden des Programms gehen alle Änderungen verloren.",
+  "operations.notice.demo": "Das ist eine Vorführung mit erfundenen Daten, nur zum Ausprobieren. Bitte nichts Echtes hineingeben.",
   "operations.notice.diskLow": "Auf dem Laufwerk mit dem Datenordner sind nur noch {megabytes, number} MB frei.",
   "operations.notice.folderAccounts": "Diese Konten haben ebenfalls Zugriff auf den Datenordner {folder} und damit auf alle Geheimnisse: {accounts}. Ist das nicht gewollt, bitte aus den Rechten des Ordners entfernen.",
   "operations.notice.folderOpen": "Andere auf diesem Rechner können den Datenordner {folder} lesen oder ändern: {groups}. Der Server konnte ihnen den Zugriff nicht nehmen. Bitte die Rechte des Ordners berichtigen.",

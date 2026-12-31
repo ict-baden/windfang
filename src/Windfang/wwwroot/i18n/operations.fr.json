@@ -72,7 +72,7 @@
   "operations.notice.certificateExpiring": "Le certificat HTTPS expire dans {days, plural, one {# jour} other {# jours}} ({date}).",
   "operations.notice.certificateMissing": "Personne ne peut encore atteindre les côtés bureau et production : leur certificat manque.",
   "operations.notice.collation": "La base de données ne connaît pas les majuscules et minuscules de lettres comme Ä ou É. La recherche oublie alors des entrées et des noms peuvent exister en double. Le guide d’installation décrit comment bien créer la base.",
-  "operations.notice.demo": "Ceci est une démonstration avec des données d’exemple. Toutes les modifications sont perdues à la fermeture du programme.",
+  "operations.notice.demo": "Ceci est une démonstration avec des données fictives, uniquement pour essayer. Merci de ne rien y mettre de réel.",
   "operations.notice.diskLow": "Il ne reste que {megabytes, number} Mo libres sur le lecteur du dossier de données.",
   "operations.notice.folderAccounts": "Ces comptes ont aussi accès au dossier de données {folder}, et donc à tous les secrets : {accounts}. Si ce n’est pas voulu, retirez-les des droits du dossier.",
   "operations.notice.folderOpen": "D’autres sur cet ordinateur peuvent lire ou modifier le dossier de données {folder} : {groups}. Le serveur n’a pas pu leur retirer l’accès. Veuillez corriger les droits du dossier.",

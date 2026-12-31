@@ -72,7 +72,7 @@
   "operations.notice.certificateExpiring": "The HTTPS certificate expires in {days, plural, one {# day} other {# days}} ({date}).",
   "operations.notice.certificateMissing": "Nobody can reach the office and the plant side yet: their certificate is missing.",
   "operations.notice.collation": "The database does not know upper and lower case for letters such as Ä or É. The search then misses entries, and names can exist twice. The installation guide describes how to create the database correctly.",
-  "operations.notice.demo": "This is a demonstration with sample data. All changes are lost when the program ends.",
+  "operations.notice.demo": "This is a demonstration with made-up data, just for trying things out. Please do not put anything real in here.",
   "operations.notice.diskLow": "Only {megabytes, number} MB are free on the drive with the data folder.",
   "operations.notice.folderAccounts": "These accounts also have access to the data folder {folder}, and with it to all secrets: {accounts}. If that is not intended, remove them from the permissions of the folder.",
   "operations.notice.folderOpen": "Others on this computer can read or change the data folder {folder}: {groups}. The server could not remove their access. Please correct the permissions of the folder.",

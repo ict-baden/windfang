@@ -72,7 +72,7 @@
   "operations.notice.certificateExpiring": "El certificado HTTPS caduca en {days, plural, one {# día} other {# días}} ({date}).",
   "operations.notice.certificateMissing": "Nadie puede llegar aún a los lados de oficina y planta: falta su certificado.",
   "operations.notice.collation": "La base de datos no distingue mayúsculas y minúsculas en letras como Ä o É. La búsqueda omite entradas y los nombres pueden repetirse. La guía de instalación describe cómo crear bien la base de datos.",
-  "operations.notice.demo": "Esta es una demostración con datos de ejemplo. Todos los cambios se pierden al cerrar el programa.",
+  "operations.notice.demo": "Esta es una demostración con datos inventados, solo para probar. No introduzca aquí nada real, por favor.",
   "operations.notice.diskLow": "Solo quedan {megabytes, number} MB libres en la unidad de la carpeta de datos.",
   "operations.notice.folderAccounts": "Estas cuentas también tienen acceso a la carpeta de datos {folder} y, con ello, a todos los secretos: {accounts}. Si no es intencionado, quítelas de los permisos de la carpeta.",
   "operations.notice.folderOpen": "Otros usuarios de este equipo pueden leer o cambiar la carpeta de datos {folder}: {groups}. El servidor no ha podido quitarles el acceso. Corrija los permisos de la carpeta.",
