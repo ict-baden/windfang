@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-using System.IO.Compression;
 using System.Text;
 
 namespace IctBaden.Inspection.Tests.Pdf;
@@ -8,29 +7,11 @@ public sealed class PdfTests
 {
     private static byte[] Pdf(params string[] objects) => PdfOf([.. objects.Select(Encoding.Latin1.GetBytes)]);
 
-    private static byte[] PdfOf(params byte[][] objects)
-    {
-        var stream = new MemoryStream();
-        stream.Write("%PDF-1.7\n%\xE2\xE3\n"u8);
-        stream.Write("1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n"u8);
-        foreach (var o in objects)
-        {
-            stream.Write(o);
-            stream.Write("\n"u8);
-        }
-        stream.Write("trailer\n<</Root 1 0 R>>\nstartxref\n0\n%%EOF\n"u8);
-        return stream.ToArray();
-    }
+    private static byte[] PdfOf(params byte[][] objects) => PdfFile.Of(objects);
 
-    private static byte[] Stream(int number, string dictionary, byte[] data, bool length = true) =>
-        [.. Encoding.Latin1.GetBytes($"{number} 0 obj\n<<{dictionary}{(length ? $"/Length {data.Length}" : "/Length 99 0 R")}>>\nstream\n"), .. data, .. "\nendstream\nendobj"u8];
+    private static byte[] Stream(int number, string dictionary, byte[] data, bool length = true) => PdfFile.Stream(number, dictionary, data, length);
 
-    private static byte[] Flate(byte[] data)
-    {
-        var stream = new MemoryStream();
-        using (var zlib = new ZLibStream(stream, CompressionLevel.Optimal, true)) zlib.Write(data);
-        return stream.ToArray();
-    }
+    private static byte[] Flate(byte[] data) => PdfFile.Flate(data);
 
     [Fact]
     public async Task Ordinary()

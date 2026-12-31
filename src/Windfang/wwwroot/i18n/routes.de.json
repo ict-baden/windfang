@@ -45,7 +45,7 @@
   "routes.field.maxDepth": "Archive in Archiven, höchstens",
   "routes.field.maxEntries": "Dateien in einem Archiv, höchstens",
   "routes.field.maxExpandedMegabytes": "Entpackt höchstens",
-  "routes.field.maxExpandedMegabytes.help": "Nie mehr, als alle Pflicht-Scanner ganz lesen.",
+  "routes.field.maxExpandedMegabytes.help": "Nie mehr, als alle Pflicht-Scanner ganz lesen. Zum Auspacken bekommt eine Datei bis zu 8 GB Speicherplatz, auf großen Laufwerken bis zur Hälfte des freien Platzes.",
   "routes.field.maxMegabytes": "Größte Sendung",
   "routes.field.maxMegabytes.help": "Alle Dateien zusammen. Leer heißt ohne Grenze.",
   "routes.field.maxRatio": "Wird beim Entpacken höchstens so viel größer",

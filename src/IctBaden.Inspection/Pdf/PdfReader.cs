@@ -29,6 +29,9 @@ internal sealed record PdfArray(List<PdfValue> Items) : PdfValue;
 /// <summary>Wörterbuch.</summary>
 internal sealed record PdfDictionary(Dictionary<string, PdfValue> Items) : PdfValue
 {
+    /// <summary>Programme lesen es verschieden.</summary>
+    public bool Unclear { get; init; }
+
     public PdfValue? this[params ReadOnlySpan<string> keys]
     {
         get
@@ -57,6 +60,9 @@ internal sealed class PdfReader(FileContent content, CancellationToken ct, Actio
     /// <summary>Stelle des nächsten Bytes.</summary>
     public long Position { get; set; }
 
+    /// <summary>Hier begann der zuletzt gelesene Wert.</summary>
+    public long TokenStart { get; private set; }
+
     /// <summary>Etwas war zu tief, zu groß oder endete mittendrin: Es kann etwas übersehen worden sein.</summary>
     public bool Incomplete { get; private set; }
 
@@ -65,6 +71,7 @@ internal sealed class PdfReader(FileContent content, CancellationToken ct, Actio
     {
         while (true)
         {
+            TokenStart = Position;
             var c = Read();
             switch (c)
             {
@@ -134,16 +141,19 @@ internal sealed class PdfReader(FileContent content, CancellationToken ct, Actio
         }
         if (close == "]") return new PdfArray(items);
         var entries = new Dictionary<string, PdfValue>(StringComparer.Ordinal);
+        // Fehlt ein Wert oder steht ein Schlüssel zweimal da, ordnet jedes Programm anders zu
+        var unclear = items.Count % 2 != 0;
         for (var i = 0; i + 1 < items.Count; i += 2)
         {
             if (items[i] is not PdfName key)
             {
+                unclear = true;
                 i--;
                 continue;
             }
-            entries[key.Text] = items[i + 1];
+            unclear |= !entries.TryAdd(key.Text, items[i + 1]) && entries[key.Text] != items[i + 1];
         }
-        return new PdfDictionary(entries);
+        return new PdfDictionary(entries) { Unclear = unclear };
     }
 
     private int Read()

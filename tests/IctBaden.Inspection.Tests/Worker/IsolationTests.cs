@@ -19,10 +19,10 @@ public sealed class IsolationTests : IDisposable
         Assert.Empty(left);
     }
 
-    private IsolatedInspector Inspector(string mode, long memory = 512L << 20, TimeSpan? grace = null) => new(new IsolatedInspectorOptions
+    private IsolatedInspector Inspector(string mode, long memory = 512L << 20, TimeSpan? grace = null, Func<ITempSpace>? space = null) => new(new IsolatedInspectorOptions
     {
         Program = Dotnet,
-        Arguments = [typeof(IsolationTests).Assembly.Location, mode], TempFolder = _folder, MemoryBytes = memory, Grace = grace ?? TimeSpan.FromSeconds(60),
+        Arguments = [typeof(IsolationTests).Assembly.Location, mode], TempFolder = _folder, MemoryBytes = memory, Grace = grace ?? TimeSpan.FromSeconds(60), TempSpace = space,
     });
 
     private Task<InspectionReport> Run(string mode, string name, byte[] content, InspectionPolicy? policy = null) => Inspector(mode).InspectAsync(name, new MemorySource(content), policy ?? Inspect.Default, CancellationToken.None);
@@ -40,6 +40,51 @@ public sealed class IsolationTests : IDisposable
             isolated.Has(FindingIds.LimitEntrySize, Verdict.Unchecked);
             Assert.Equal(Inspect.Show(direct), Inspect.Show(isolated));
             Assert.Equal(direct.Complete, isolated.Complete);
+        }
+    }
+
+    /// <summary>Platz mit fester Grenze, der mitschreibt.</summary>
+    private sealed class Space(long limit, SpaceAnswer refusal = SpaceAnswer.Busy) : ITempSpace
+    {
+        public long Taken { get; private set; }
+        public long Most { get; private set; }
+        public bool Disposed { get; private set; }
+
+        public ValueTask<SpaceAnswer> TakeAsync(long bytes, CancellationToken ct)
+        {
+            if (Taken + bytes > limit) return ValueTask.FromResult(refusal);
+            Taken += bytes;
+            Most = Math.Max(Most, Taken);
+            return ValueTask.FromResult(SpaceAnswer.Granted);
+        }
+
+        public void Return(long bytes) => Taken -= bytes;
+
+        public void Dispose() => Disposed = true;
+    }
+
+    [Fact]
+    public async Task UnpackedDataNeedRoomBeforeTheyAreWritten()
+    {
+        const long mega = 1L << 20;
+        // Bis 64 MB bleibt es im Speicher, das hier geht auf den Datenträger
+        var large = Zip.Of(("a.txt", Enumerable.Repeat((byte)'x', 80 << 20).ToArray()), ("b.txt", Enumerable.Repeat((byte)'y', 10).ToArray()));
+        foreach (var isolated in new[] { false, true })
+        {
+            Task<InspectionReport> Run(byte[] file, Space space) => (isolated ? (IFileInspector)Inspector("inspect-worker", space: () => space) : new FileInspector(_folder, () => space)).InspectAsync("a.zip", new MemorySource(file), Inspect.Default, CancellationToken.None);
+            var enough = new Space(1000 * mega);
+            (await Run(large, enough)).IsClean("zip");
+            Assert.Equal((0L, 128 * mega, true), (enough.Taken, enough.Most, enough.Disposed));
+
+            var full = new Space(64 * mega);
+            var report = await Run(large, full);
+            report.Has(FindingIds.InspectionSpace, Verdict.Unchecked);
+            Assert.Equal((false, true), (report.Complete, full.Disposed));
+            var never = await Run(large, new Space(64 * mega, SpaceAnswer.TooLarge));
+            never.Has(FindingIds.InspectionTooLarge, Verdict.Unchecked);
+            never.Lacks(FindingIds.InspectionSpace);
+            // Kleines braucht keinen Platz
+            (await Run(Zip.Of("a.txt", "Hallo"), new Space(0))).IsClean("zip");
         }
     }
 

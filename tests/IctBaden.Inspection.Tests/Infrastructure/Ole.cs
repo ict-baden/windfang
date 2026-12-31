@@ -10,7 +10,7 @@ internal static class Ole
     private const uint End = 0xFFFFFFFE;
     private const uint Free = 0xFFFFFFFF;
 
-    /// <summary>Einträge ohne Daten sind Ordner.</summary>
+    /// <summary>Einträge ohne Daten sind Ordner; „Ordner/Name“ liegt in einem davor genannten. Ein „?“ vorn hängt den Eintrag nirgends ein.</summary>
     public static byte[] Of(Guid root, params (string Name, byte[]? Data)[] entries)
     {
         var sectors = new List<byte[]>();
@@ -31,10 +31,11 @@ internal static class Ole
                 mini.Write(data);
                 mini.Write(new byte[count * 64 - data.Length]);
             }
-            directory.Write(Entry(name, data is null ? (byte)1 : (byte)2, start, data?.Length ?? 0, default));
+            directory.Write(Entry(name[(name.LastIndexOfAny(['/', '?']) + 1)..], data is null ? (byte)1 : (byte)2, start, data?.Length ?? 0, default));
         }
         var miniStart = mini.Length > 0 ? Store(mini.ToArray()) : End;
         Entry("Root Entry", 5, miniStart, mini.Length, root).CopyTo(directory.GetBuffer().AsSpan());
+        Link(directory.GetBuffer(), [.. entries.Select(e => e.Name)]);
         var miniTableStart = miniTable.Count > 0 ? Store([.. miniTable.Concat(Enumerable.Repeat(Free, 128)).Take((miniTable.Count + 127) / 128 * 128).SelectMany(BitConverter.GetBytes)]) : End;
         var directoryStart = Store(directory.ToArray());
         var tableSectors = (sectors.Count + 126) / 127;
@@ -69,6 +70,23 @@ internal static class Ole
                 table.Add(i == count - 1 ? End : start + (uint)i + 1);
             }
             return start;
+        }
+    }
+
+    /// <summary>Baut den Baum: jeder Ordner zeigt auf sein erstes Kind, jedes Kind rechts auf das nächste.</summary>
+    private static void Link(byte[] directory, string[] names)
+    {
+        foreach (var folder in names.Prepend("").Distinct())
+        {
+            var at = folder.Length == 0 ? 0 : Array.IndexOf(names, folder) + 1;
+            var field = 76;
+            for (var i = 0; i < names.Length; i++)
+            {
+                var slash = names[i].LastIndexOf('/');
+                if (names[i].StartsWith('?') || (slash < 0 ? "" : names[i][..slash]) != folder) continue;
+                BinaryPrimitives.WriteInt32LittleEndian(directory.AsSpan(at * 128 + field), i + 1);
+                (at, field) = (i + 1, 72);
+            }
         }
     }
 
@@ -114,14 +132,51 @@ internal static class Ole
         return stream.ToArray();
     }
 
-    /// <summary>Anfang eines Word-Dokuments.</summary>
+    /// <summary>Dokument von Word 6: Der Text steht an einem Stück, eine Tabelle gibt es nicht.</summary>
     public static byte[] WordStream(bool encrypted, string text)
     {
         var data = new byte[5000];
-        data[0] = 0xEC;
-        data[1] = 0xA5;
+        BinaryPrimitives.WriteUInt16LittleEndian(data, 0xA5DC);
+        data[2] = 101;
         data[11] = encrypted ? (byte)1 : (byte)0;
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x18), 1000);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x1C), 1000 + text.Length);
         Encoding.Latin1.GetBytes(text).CopyTo(data, 1000);
         return data;
+    }
+
+    /// <summary>Dokument von Word 97 bis 2003. Jedes Stück liegt woanders, abwechselnd mit einem und zwei Byte je Zeichen; in der Datei steht das letzte zuerst.</summary>
+    public static (string Name, byte[]? Data)[] Word97(string? template, params string[] pieces)
+    {
+        var data = new byte[4000 + 4 * pieces.Sum(p => p.Length + 10)];
+        BinaryPrimitives.WriteUInt16LittleEndian(data, 0xA5EC);
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(2), 0xC1);
+        data[11] = 2; // 1Table
+        data[32] = 14;
+        data[62] = 22;
+        data[152] = 0x5D;
+        var (at, place) = (0, data.Length);
+        var (places, list) = (new MemoryStream(), new MemoryStream());
+        places.Write(BitConverter.GetBytes(0));
+        for (var i = 0; i < pieces.Length; i++)
+        {
+            var wide = i % 2 == 1;
+            var bytes = (wide ? Encoding.Unicode : Encoding.Latin1).GetBytes(pieces[i]);
+            place = (place - bytes.Length - 8) & ~1;
+            bytes.CopyTo(data, place);
+            places.Write(BitConverter.GetBytes(at += pieces[i].Length));
+            list.Write([0, 0, .. BitConverter.GetBytes(wide ? (uint)place : (uint)place * 2 | 0x40000000), 0, 0]);
+        }
+        byte[] table = [2, .. BitConverter.GetBytes((int)(places.Length + list.Length)), .. places.ToArray(), .. list.ToArray()];
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(418), 0);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(422), table.Length);
+        if (template is not null)
+        {
+            byte[] names = [0xFF, 0xFF, 2, 0, 0, 0, 0, 0, .. BitConverter.GetBytes((ushort)template.Length), .. Encoding.Unicode.GetBytes(template)];
+            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(410), table.Length);
+            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(414), names.Length);
+            table = [.. table, .. names];
+        }
+        return [("WordDocument", data), ("1Table", table)];
     }
 }

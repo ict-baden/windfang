@@ -11,6 +11,14 @@ internal sealed record VaultLimits
     /// <summary>So viel bleibt auf dem Datenträger immer frei; reicht es nicht, beginnt kein Upload.</summary>
     public long Reserve { get; init; } = 1024L * 1024 * 1024;
 
+    /// <summary>
+    /// Anteil am freien Platz, den ein Absender mit seinen Ankündigungen höchstens belegt. Den Rest behalten die anderen: Wer ankündigt und nichts schickt, sperrt niemanden aus.
+    /// </summary>
+    public double OwnerShare { get; init; } = 0.75;
+
+    /// <summary>So lange zählt eine Ankündigung, bei der nichts ankommt. Danach geht der Upload weiter, wenn noch Platz ist.</summary>
+    public TimeSpan KeepAnnounced { get; init; } = TimeSpan.FromHours(1);
+
     /// <summary>Ersetzt die Frage nach dem freien Platz.</summary>
     public Func<long?>? FreeBytes { get; init; }
 
@@ -24,6 +32,42 @@ internal sealed record VaultLimits
     /// Dateien, die die Datenbank nicht kennt, bleiben so lange liegen. Sie entstehen, wenn eine ältere Sicherung zurückgespielt wird; bis dahin lässt sich das noch rückgängig machen.
     /// </summary>
     public TimeSpan KeepUnknown { get; init; } = TimeSpan.FromDays(30);
+}
+
+/// <summary>
+/// Platz, der einer laufenden Prüfung zugesagt, aber noch nicht beschrieben ist. Beim freien Platz sieht man ihn nicht; Uploads rechnen ihn deshalb mit, wenn der Tresor auf demselben Laufwerk
+/// liegt (<see cref="InspectionVolume"/>), wie die Prüfung umgekehrt die angekündigten Uploads.
+/// </summary>
+internal sealed class PromisedSpace
+{
+    private long _bytes;
+
+    public long Bytes => Interlocked.Read(ref _bytes);
+
+    public void Add(long bytes) => Interlocked.Add(ref _bytes, bytes);
+}
+
+/// <summary>
+/// Laufwerk, auf dem die Prüfung auspackt, und wer es mit ihr teilt. Gefragt wird jedes Mal neu, denn Laufwerke kommen und gehen. Lässt es sich nicht feststellen, gilt es als geteilt.
+/// </summary>
+internal sealed class InspectionVolume(DataFolder folder, WindfangOptions options)
+{
+    private readonly string _unpacked = folder.Path(options.InspectionFolder);
+    private readonly string _vault = folder.Path(options.VaultFolder);
+
+    /// <summary>Vergleicht zwei Ordner; Tests setzen etwas anderes ein.</summary>
+    public Func<string, string, bool?> AreSame { get; init; } = Volumes.AreSame;
+
+    /// <summary>Freier Platz an einem Ort; Tests setzen etwas anderes ein.</summary>
+    public Func<string, long?> Free { get; init; } = FoundationNotices.FreeBytes;
+
+    /// <summary>Der Tresor liegt auf demselben Laufwerk.</summary>
+    public bool IsWithVault => AreSame(_unpacked, _vault) != false;
+
+    /// <summary>Der Datenordner mit der Datenbank liegt auf demselben Laufwerk.</summary>
+    public bool IsWithData => AreSame(_unpacked, folder.Root) != false;
+
+    public long? FreeBytes() => Free(_unpacked);
 }
 
 /// <summary>

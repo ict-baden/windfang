@@ -22,10 +22,24 @@ internal sealed record Judgement(Verdict Verdict, bool Technical, bool Threat, S
     public const string ThreatReason = "inspection.reason.threat";
 
     /// <summary>Befunde, die etwas über den Ablauf sagen und nichts über die Datei.</summary>
-    private static readonly HashSet<string> Trouble = [FindingIds.InspectionTimeout, FindingIds.InspectionMemory, FindingIds.InspectionCrashed, FindingIds.InspectionFailed, FindingIds.InspectionReadFailed];
+    private static readonly HashSet<string> Trouble = [FindingIds.InspectionTimeout, FindingIds.InspectionMemory, FindingIds.InspectionCrashed, FindingIds.InspectionFailed, FindingIds.InspectionReadFailed, FindingIds.InspectionSpace];
 
-    public static Judgement Of(string file, InspectionReport report, IReadOnlyList<Scan> scans)
+    /// <summary>Davon hängen diese beiden meist an der Datei selbst.</summary>
+    private static readonly HashSet<string> Exhausting = [FindingIds.InspectionTimeout, FindingIds.InspectionMemory];
+
+    /// <summary>Das sagt schon beim ersten Mal etwas über die Datei: Sie passt nie auf diesen Server, wie oft man es auch versucht.</summary>
+    private static bool IsTooLarge(InspectionReport report) => report.Findings.Any(f => f.Id == FindingIds.InspectionTooLarge);
+
+    /// <summary>Die Prüfung scheiterte an Zeit oder Speicher. Kommt das bei derselben Datei wieder vor, ist es eine Aussage über sie.</summary>
+    public static bool IsExhausted(InspectionReport? report) => report?.Findings.Any(f => Exhausting.Contains(f.Id)) == true;
+
+    /// <param name="file">Name der Datei.</param>
+    /// <param name="report">Befund der Prüf-Engine.</param>
+    /// <param name="scans">Antworten der Scanner.</param>
+    /// <param name="final">Sie ist schon mehrmals an Zeit oder Speicher gescheitert: Das zählt jetzt als „nicht prüfbar“ und wird nicht mehr wiederholt.</param>
+    public static Judgement Of(string file, InspectionReport report, IReadOnlyList<Scan> scans, bool final = false)
     {
+        final &= IsExhausted(report);
         if (scans.FirstOrDefault(s => s.Result.Outcome == ScanOutcome.Infected) is { } found)
         {
             var threat = found.Result.Threat is { } name ? (object)name : new LocalizedText(ScannerTexts.Reason(found.Result.Reason) ?? "inspection.threatUnnamed");
@@ -35,8 +49,8 @@ internal sealed record Judgement(Verdict Verdict, bool Technical, bool Threat, S
         var worst = report.Findings.Select(f => f.Verdict).Append(report.Verdict).Max();
         if (worst == Verdict.Blocked) return new(Verdict.Blocked, false, false, Because("inspection.reason.rule", ("file", file), ("reason", TextOf(report, Verdict.Blocked))));
 
-        if (report.Findings.FirstOrDefault(f => Trouble.Contains(f.Id)) is { } trouble) return new(Verdict.Unchecked, true, false, Held(HoldKind.Technical, "inspection.reason.failed", ("file", file), ("reason", TextOf(trouble))));
-        if (!report.Complete) return new(Verdict.Unchecked, true, false, Held(HoldKind.Technical, "inspection.reason.failed", ("file", file), ("reason", new LocalizedText($"findings.{FindingIds.InspectionFailed}.text"))));
+        if (report.Findings.FirstOrDefault(f => Trouble.Contains(f.Id) && !(final && Exhausting.Contains(f.Id))) is { } trouble) return new(Verdict.Unchecked, true, false, Held(HoldKind.Technical, "inspection.reason.failed", ("file", file), ("reason", TextOf(trouble))));
+        if (!report.Complete && !final && !IsTooLarge(report)) return new(Verdict.Unchecked, true, false, Held(HoldKind.Technical, "inspection.reason.failed", ("file", file), ("reason", new LocalizedText($"findings.{FindingIds.InspectionFailed}.text"))));
         var required = scans.Where(s => s.Required).ToList();
         if (required.Count == 0) return new(Verdict.Unchecked, true, false, Held(HoldKind.Technical, "inspection.reason.noScanner"));
         if (required.FirstOrDefault(s => s.Result.Outcome != ScanOutcome.Clean && s.Result.Transient) is { } absent)

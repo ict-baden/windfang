@@ -10,7 +10,8 @@ namespace IctBaden.Inspection;
 /// <see cref="Worker.IsolatedInspector"/>.
 /// </summary>
 /// <param name="tempFolder">Ordner für große entpackte Dateien, immer verschlüsselt; <c>null</c>: der des Systems.</param>
-public sealed class FileInspector(string? tempFolder = null) : IFileInspector
+/// <param name="space">Genehmigt den Platz dort, je Prüfung; <c>null</c>: Es muss nur ein Gigabyte frei bleiben.</param>
+public sealed class FileInspector(string? tempFolder = null, Func<ITempSpace>? space = null) : IFileInspector
 {
     /// <summary>Stand der Regeln. Ändert sich, wenn dieselbe Datei ein anderes Urteil bekommen kann.</summary>
     public const string RulesVersion = "1.0";
@@ -42,7 +43,9 @@ public sealed class FileInspector(string? tempFolder = null) : IFileInspector
     {
         using var limited = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limited.CancelAfter(policy.Timeout);
-        var examination = new Examination(policy, new HeldMemory(tempFolder ?? Path.GetTempPath()), source.Length, limited.Token);
+        var folder = tempFolder ?? Path.GetTempPath();
+        using var room = space?.Invoke() ?? new FolderSpace(folder);
+        var examination = new Examination(policy, new HeldMemory(folder, room, limited.Token), source.Length, limited.Token);
         foreach (var finding in names.Build()) examination.Findings.Add(finding);
         string? type = null;
         var complete = false;
@@ -67,7 +70,7 @@ public sealed class FileInspector(string? tempFolder = null) : IFileInspector
         catch (Exception ex)
         {
             // Jeder Fehler eines Zerlegers heißt: nicht geprüft
-            var id = ex switch { OutOfMemoryException => FindingIds.InspectionMemory, SourceFailedException => FindingIds.InspectionReadFailed, _ => FindingIds.InspectionFailed };
+            var id = ex switch { OutOfMemoryException => FindingIds.InspectionMemory, SourceFailedException => FindingIds.InspectionReadFailed, SpaceRefusedException { ForGood: true } => FindingIds.InspectionTooLarge, SpaceRefusedException => FindingIds.InspectionSpace, _ => FindingIds.InspectionFailed };
             examination.Findings.Add(id, Verdict.Unchecked, "");
         }
         return Report(type, examination.Findings.Build(), complete);

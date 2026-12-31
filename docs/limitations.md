@@ -31,13 +31,21 @@ What is missing or different than you might expect. Windfang stands at a sensiti
 - **Scripts** (`.ps1`, `.bat`, `.vbs` and others) cannot be chosen as a type of their own. They are blocked, except on a route that takes everything the check knows *and* allows programs; there they pass with a remark, like programs.
 - **Programs that carry a ZIP file inside**, such as self-extracting installers, and **saved e-mails** (`.eml`, `.mbox`) are always held, even where programs are allowed: nobody looks inside.
 - **7z files** are held if they use a method the check cannot read, for example files that are only stored. Files without the usual entries about their parts, which 7-Zip itself does not write, can be held or blocked by mistake.
-- **Old PowerPoint files** (`.ppt`) are never checked for macros completely, and DDE links in `.xlsb` are not found.
-- **PDF:** object streams with LZW or a predictor cannot be read and count as not checked.
+- **Old PowerPoint files** (`.ppt`) are never checked for macros completely.
+- **Office documents** are read according to the public descriptions of the formats. We tried this with files from LibreOffice and with rebuilt ones, not with Microsoft Office itself. A part whose type the check does not know holds the document, and so does an unknown stream in an old `.doc` or `.xls`, or an old Word file whose text cannot be put together. In `.xlsb` only macro sheets, macros and links to other programs are looked for; the cells are not read.
+- **Office documents saved as XML** (Word 2003, Excel 2003, *Word XML*, flat OpenDocument) always get a remark, because a double-click opens them in Office. Visio 2003 drawings as XML are held.
+- **Other OpenDocument files** (databases, formulas, charts, and files from StarOffice and OpenOffice 1) are searched for macros, but the rest is not known, so they are always held.
+- **PDF:** the table of contents of the file has to match what is in it. Damaged files that a viewer repairs silently therefore count as not checked. The same goes for packed objects with LZW or an unusual predictor.
+- **Web pages** are blocked as soon as they contain scripts, frames or embedded objects, and that is true for most pages saved from the internet. XHTML must be well-formed.
+- **TAR files** with extra attributes the check does not know count as not checked, and sparse files are blocked.
+- **Very long paths:** an entry with a path of more than 1024 characters or 64 folders blocks the archive.
 - **GZ files with several parts**, as `bgzip` writes them, are blocked, because data behind the end of an archive is a well-known hiding place.
 - **Signatures** are checked for Windows programs (EXE, DLL, SYS), not for MSI packages. *Signed* means where a file comes from and that it is unchanged, not that it is harmless. Without internet access, revoked certificates are not noticed.
 - **On Linux** the root certificates of Microsoft are missing in the system. Correctly signed programs from Microsoft therefore appear as *publisher not known here* until you enter their certificate at the route.
 - **The process that opens foreign files** gets no keys, no paths and no settings, and its memory and time are limited. But it runs under the same account as the server and is not a full sandbox.
-- **If the check of a file itself fails** because of time, memory or a crash, the shipment is held for a technical reason. The server tries again, at last every six hours, and nobody can override that. A longer time limit on the route often helps; otherwise the sender recalls the shipment.
+- **If the check of a file itself fails** because of time, memory, missing disk space or a crash, the shipment is held for a technical reason. The server tries again, at last every six hours, and nobody can override that. A longer time limit on the route often helps; otherwise the sender recalls the shipment. After three failures in a row because of time or memory the file counts as *not checked* instead: then a person can pass it on with a reason if the route allows that, and the server stops trying.
+- **Room for unpacking:** all checks together get up to 8 GB, on large disks up to half of what is free, and only as long as 1 GB stays free. If there is too little room at the moment, the file waits. A single part that needs more than that counts as *not checked*, and the server does not try again. [A disk of its own](installation.md#a-disk-for-unpacking) for `inspectionFolder` helps.
+- **Waiting files** are taken in turn, one sender after the other. A single very slow file still occupies its place until its time limit is reached.
 - **Scanners on the command line and Defender** need the file unencrypted on the disk for the time of the check. Under Windows, older scanners cannot open it if the data folder has a very long path (more than about 215 characters). The result is then *not checked*, without a message of its own about the path.
 
 ## Shipments and approval
@@ -52,11 +60,12 @@ What is missing or different than you might expect. Windfang stands at a sensiti
 
 ## Operation
 
+- **Announced uploads** reserve room. One sender can reserve at most three quarters of what is free, so a single file larger than that is refused although it would just fit. An upload that stands still for an hour loses its reservation and continues only if there is still room.
 - **One server.** There is no high availability. SQLite is for exactly one server; a second one on the same data folder refuses to start. Several servers need PostgreSQL, the same master key, the same vault folder and the same folder `zertifikate`. We have not tried that with shipments: every server tests the scanners itself, and the page shows the result that came last.
 - **Backups do not contain the vault.** After a loss open shipments have to be handed in again. See [backup.md](backup.md#restore).
 - **Memory** grows with the number of uploads at the same time. In our test, 16 at once took between 600 and 950 MB; afterwards we changed the share for uploads and did not measure again. It is now 128 MB for the office and 128 MB for the plant. A single upload of 10 GB stayed below 300 MB.
 - **Very slow uploads:** one account gets at most half of its side's share, so it cannot stop the others. Several accounts together that send as slowly as is just allowed can still make the uploads of their own side wait, but not those of the other side. A piece of 16 MB has to arrive within about ten minutes (some 30 KB per second).
-- **Deleted keys** can remain for some hours in the write-ahead log of SQLite and in older backups, encrypted with the master key. PostgreSQL decides itself when it overwrites deleted rows.
+- **Deleted keys** can remain for about an hour in the write-ahead log of SQLite, and in older backups, encrypted with the master key. PostgreSQL decides itself when it overwrites deleted rows.
 - **PostgreSQL** is tested with version 18.
 - **Linux** needs glibc 2.28 or newer; tested on Debian 13, Ubuntu 24.04, Fedora 45 and CentOS Stream 10. Alpine Linux (musl) does not work.
 - **No package source:** there is no apt or dnf repository. An update means installing the newer file.

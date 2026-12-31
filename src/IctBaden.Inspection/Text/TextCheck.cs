@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 using System.Buffers;
-using System.Net;
 using System.Text;
 using System.Text.Json;
 using IctBaden.Inspection.Content;
@@ -100,44 +99,6 @@ internal static class TextCheck
         {
             return false;
         }
-    }
-
-    /// <summary>
-    /// Sucht in HTML nach allem, was Programmcode ausführt oder nachlädt. Arbeitet überlappend in Stücken, damit nichts an einer Grenze durchrutscht.
-    /// </summary>
-    public static bool HasActiveMarkup(FileContent content, TextKind kind, CancellationToken ct)
-    {
-        const int Overlap = 256;
-        using var reader = TextProbe.Open(content, kind.Encoding);
-        var buffer = new char[32 * 1024];
-        var kept = 0;
-        int read;
-        while ((read = reader.ReadBlock(buffer, kept, buffer.Length - kept)) > 0)
-        {
-            ct.ThrowIfCancellationRequested();
-            var part = buffer.AsSpan(0, kept + read);
-            // „java&#115;cript:“ liest der Browser wie im Klartext
-            if (HasActiveMarkup(part) || part.Contains('&') && HasActiveMarkup(WebUtility.HtmlDecode(new string(part)))) return true;
-            kept = Math.Min(Overlap, part.Length);
-            part[^kept..].CopyTo(buffer);
-        }
-        return false;
-    }
-
-    private static bool HasActiveMarkup(ReadOnlySpan<char> text)
-    {
-        foreach (var word in (ReadOnlySpan<string>)["<script", "<iframe", "<object", "<embed", "<applet", "<frame", "<base", "javascript:", "vbscript:", "http-equiv=\"refresh", "http-equiv='refresh", "http-equiv=refresh", "data:text/html", "srcdoc"])
-            if (text.Contains(word, StringComparison.OrdinalIgnoreCase)) return true;
-        // Ereignisse wie onload= innerhalb eines Tags
-        for (int at; (at = text.IndexOf("on", StringComparison.OrdinalIgnoreCase)) >= 0; text = text[(at + 2)..])
-        {
-            if (at == 0 || !(char.IsWhiteSpace(text[at - 1]) || text[at - 1] is '/' or '"' or '\'')) continue;
-            var rest = text[(at + 2)..];
-            var letters = 0;
-            while (letters < rest.Length && char.IsAsciiLetter(rest[letters])) letters++;
-            if (letters >= 3 && rest[letters..].TrimStart().StartsWith("=")) return true;
-        }
-        return false;
     }
 
     /// <summary>Intel HEX oder Motorola S-Record: Aufbau und Prüfsumme jeder Zeile. <c>null</c>: kein solches Format.</summary>

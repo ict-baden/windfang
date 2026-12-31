@@ -47,6 +47,10 @@ internal sealed class InspectionServer : IAsyncDisposable
     /// <summary>Alle Module echt, nur die Dateiprüfung sagt, was der Test vorgibt. Abgeschickt wird über <see cref="ShipmentService"/>.</summary>
     public static Task<InspectionServer> StartWholeAsync(DatabaseKind kind, RouteInput route, FakeInspector inspector) => StartAsync(kind, route, null, null, s => s.AddSingleton(Quick).AddSingleton<IFileInspector>(inspector));
 
+    /// <summary>Die Warteschlange mit einer Dateiprüfung, die der Test vorgibt, und eigenem Takt.</summary>
+    public static Task<InspectionServer> StartQueueAsync(DatabaseKind kind, IFileInspector inspector, InspectionTimes times) =>
+        StartAsync(kind, null, null, null, s => s.AddFakeVault().AddFakeShipments().AddFakeApprovals().AddSingleton(times).AddSingleton(inspector));
+
     private static async Task<InspectionServer> StartAsync(DatabaseKind kind, RouteInput? route, ScannerConfig? config, string? address, Action<IServiceCollection>? services = null)
     {
         var server = await WindfangFixture.StartAsync(kind, services: services ?? Replicas);

@@ -42,11 +42,13 @@ internal sealed class InspectionQueue(
 
     private readonly InspectionTimes _times = times ?? new InspectionTimes();
     private readonly ConcurrentDictionary<string, Running> _running = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> _served = new(StringComparer.Ordinal);
+    private long _turn;
     private long _sweptAt;
     private string? _sweptStamps;
 
     /// <summary>Dateien zugleich. Jede braucht einen Hilfsprozess mit bis zu 1 GB Speicher.</summary>
-    internal static int Slots { get; } = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+    private int Slots => _times.Slots;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -171,26 +173,44 @@ internal sealed class InspectionQueue(
 
     // ---------- Ein Lauf ----------
 
-    private sealed record Claimed(RunRow Run, int Attempt);
+    private sealed record Claimed(WaitingRow Run, int Attempt);
 
-    private sealed record Running(Task Work, bool Background);
+    private sealed record Running(Task Work, bool Background, string Owner);
+
+    /// <summary>Wartender Lauf mit dem, für wen er ist.</summary>
+    private sealed record WaitingRow : RunRow
+    {
+        public string Owner { get; set; } = "";
+    }
 
     private async Task<Claimed?> ClaimAsync(CancellationToken ct)
     {
         // Erneuern soll nie alle Plätze belegen
         var reserve = Slots > 1 && _running.Values.Count(r => r.Background) >= Slots - 1;
-        var waiting = await db.ReadAsync(r => r.QueryAsync<RunRow>(
+        // Je Absender nur seine nächsten: Wer 200 große Dateien schickt, soll niemanden hinter sich stundenlang aufhalten
+        var waiting = await db.ReadAsync(r => r.QueryAsync<WaitingRow>(
             """
-            SELECT id, shipment_id, shipment_file_id, run, cause, state, attempts, next_at FROM inspections
-            WHERE state = 'queued' OR (state = 'running' AND (next_at <= @now OR next_at > @latest))
-            ORDER BY CASE WHEN cause = 'newSignatures' AND next_at > 0 THEN 1 ELSE 0 END, next_at, created_at, id LIMIT 50
-            """, new { now = clock.UnixMs, latest = clock.Now + 2 * _times.Claim }), ct);
-        foreach (var run in waiting.Where(r => !_running.ContainsKey(r.Id) && !(reserve && IsBackground(r))))
+            SELECT id, shipment_id, shipment_file_id, run, cause, state, attempts, next_at, owner FROM (
+                SELECT i.id, i.shipment_id, i.shipment_file_id, i.run, i.cause, i.state, i.attempts, i.next_at, i.created_at, COALESCE(s.sender_id, i.shipment_id) AS owner,
+                    CASE WHEN i.cause = 'newSignatures' AND i.next_at > 0 THEN 1 ELSE 0 END AS background,
+                    ROW_NUMBER() OVER (PARTITION BY COALESCE(s.sender_id, i.shipment_id), CASE WHEN i.cause = 'newSignatures' AND i.next_at > 0 THEN 1 ELSE 0 END ORDER BY i.next_at, i.created_at, i.id) AS place
+                FROM inspections i LEFT JOIN shipments s ON s.id = i.shipment_id
+                WHERE i.state = 'queued' OR (i.state = 'running' AND (i.next_at <= @now OR i.next_at > @latest))
+            ) w WHERE place <= @most ORDER BY background, place, next_at, created_at, id LIMIT 200
+            """, new { now = clock.UnixMs, latest = clock.Now + 2 * _times.Claim, most = Slots + 1 }), ct);
+        // Reihum: zuerst, wer gerade am wenigsten Plätze hat, dann, wer am längsten nicht dran war
+        var busy = _running.Values.CountBy(r => r.Owner).ToDictionary(StringComparer.Ordinal);
+        var ordered = waiting.OrderBy(IsBackground).ThenBy(r => busy.GetValueOrDefault(r.Owner)).ThenBy(r => _served.GetValueOrDefault(r.Owner));
+        foreach (var run in ordered.Where(r => !_running.ContainsKey(r.Id) && !(reserve && IsBackground(r))))
         {
             var taken = await db.WriteAsync(tx => tx.ExecuteAsync(
                 "UPDATE inspections SET state = 'running', started_at = @now, attempts = attempts + 1, next_at = @until WHERE id = @Id AND state = @State AND attempts = @Attempts",
                 new { run.Id, run.State, run.Attempts, now = clock.UnixMs, until = clock.Now + _times.Claim }), ct);
-            if (taken == 1) return new Claimed(run, run.Attempts + 1);
+            if (taken != 1) continue;
+            // Wer fehlt, gilt als lange nicht dran gewesen; vergessen schadet also nicht
+            if (_served.Count >= 1000) _served.Clear();
+            _served[run.Owner] = ++_turn;
+            return new Claimed(run, run.Attempts + 1);
         }
         return null;
     }
@@ -200,7 +220,7 @@ internal sealed class InspectionQueue(
     private void Start(Claimed claimed, CancellationToken ct)
     {
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _running[claimed.Run.Id] = new Running(RunAsync(), IsBackground(claimed.Run));
+        _running[claimed.Run.Id] = new Running(RunAsync(), IsBackground(claimed.Run), claimed.Run.Owner);
         ready.SetResult();
 
         async Task RunAsync()
@@ -343,7 +363,7 @@ internal sealed class InspectionQueue(
     private async Task FinishAsync(DbTx tx, Claimed claimed, Work work, InspectionReport report, IReadOnlyList<Scan> scans)
     {
         await InspectionService.LockAsync(tx, work.Shipment.Id);
-        var judgement = Judgement.Of(work.File.Name, report, scans);
+        var judgement = Judgement.Of(work.File.Name, report, scans, await IsFinalAsync(tx, work.File.Id, report));
         var now = clock.Now;
         var done = await tx.ExecuteAsync(
             """
@@ -359,6 +379,14 @@ internal sealed class InspectionQueue(
         if (!judgement.Technical) await Flow.SetResultAsync(tx, work.File.Id, report.TypeId, judgement.Verdict);
         await ConcludeAsync(tx, work);
         events.PublishAfter(tx, ShipmentTopics.Shipments, new { id = work.Shipment.Id }, new EventScope { RouteId = work.Route.Id });
+    }
+
+    /// <summary>Auch die Versuche davor scheiterten an Zeit oder Speicher.</summary>
+    private async Task<bool> IsFinalAsync(DbTx tx, string fileId, InspectionReport report)
+    {
+        if (!Judgement.IsExhausted(report)) return false;
+        var before = await tx.QueryAsync<string?>("SELECT report FROM inspections WHERE shipment_file_id = @fileId AND state NOT IN ('queued', 'running') ORDER BY run DESC LIMIT @count", new { fileId, count = _times.Exhausted - 1 });
+        return before.Count >= _times.Exhausted - 1 && before.All(r => Judgement.IsExhausted(WindfangJson.Read<InspectionReport>(r)));
     }
 
     /// <summary>Abstand bis zum nächsten Versuch: wächst mit jedem technischen Fehlschlag hintereinander.</summary>
@@ -398,7 +426,7 @@ internal sealed class InspectionQueue(
         // Fund vor Regel vor technisch vor inhaltlich; bei gleichem Gewicht die erste Datei. Was sonst noch auffiel, steht bei den Dateien
         var worst = runs.OrderBy(r => files[r.ShipmentFileId].Position).MaxBy(r => scans[r.Id].Any(s => s.Outcome == "infected") ? 10 : r.VerdictValue == Verdict.Blocked ? 9 : r.StateValue == InspectionState.Failed ? 8 : (int)(r.VerdictValue ?? Verdict.Unchecked))!;
         var (failed, verdict) = (worst.StateValue == InspectionState.Failed, worst.VerdictValue ?? Verdict.Unchecked);
-        var judgement = Judgement.Of(files[worst.ShipmentFileId].Name, WindfangJson.Read<InspectionReport>(worst.Report) ?? Failure(FindingIds.InspectionFailed), [.. scans[worst.Id].Select(s => Restore(s, required))]);
+        var judgement = Judgement.Of(files[worst.ShipmentFileId].Name, WindfangJson.Read<InspectionReport>(worst.Report) ?? Failure(FindingIds.InspectionFailed), [.. scans[worst.Id].Select(s => Restore(s, required))], final: !failed);
         // Das Urteil steht am Lauf; hieraus kommt nur die Begründung
         var reason = verdict <= Verdict.Notice ? null : verdict == Verdict.Blocked ? judgement.Reason
             : (judgement.Reason ?? new ShipmentReason("inspection.reason.unknown")) with { Hold = failed ? HoldKind.Technical : HoldKind.Content };

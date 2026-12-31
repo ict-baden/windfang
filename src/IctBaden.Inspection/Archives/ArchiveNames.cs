@@ -9,6 +9,12 @@ namespace IctBaden.Inspection.Archives;
 /// </summary>
 internal sealed class ArchiveNames(FindingList findings, Surroundings around)
 {
+    /// <summary>Längster Pfad. Windows öffnet ohne Weiteres nur 260 Zeichen; jeder weitere Ordner kostet hier Zeit und Speicher.</summary>
+    public const int LongestPath = 1024;
+
+    /// <summary>Tiefster Ordner.</summary>
+    public const int DeepestFolder = 64;
+
     private readonly HashSet<string> _files = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _folders = new(StringComparer.OrdinalIgnoreCase);
 
@@ -16,6 +22,12 @@ internal sealed class ArchiveNames(FindingList findings, Surroundings around)
     public string? Check(string entry, bool folder)
     {
         var path = around.Of(entry);
+        // Zuerst die Länge: Alles Weitere rechnet je Ordner
+        if (entry.Length > LongestPath || entry.AsSpan().Count('/') > DeepestFolder)
+        {
+            findings.Add(FindingIds.ArchivePathLong, Verdict.Blocked, path, ("limit", LongestPath));
+            return null;
+        }
         var trimmed = folder ? entry.TrimEnd('/') : entry;
         if (trimmed.StartsWith("./", StringComparison.Ordinal)) trimmed = trimmed[2..];
         // „./“ steht in TAR für den Ordner selbst
@@ -30,13 +42,16 @@ internal sealed class ArchiveNames(FindingList findings, Surroundings around)
 
         var unique = Normalized(trimmed);
         var clash = folder ? _files.Contains(unique) : !_files.Add(unique) || _folders.Contains(unique);
-        for (var slash = unique.IndexOf('/'); slash >= 0; slash = unique.IndexOf('/', slash + 1))
-        {
-            var parent = unique[..slash];
-            clash |= _files.Contains(parent);
-            _folders.Add(parent);
-        }
         if (folder) _folders.Add(unique);
+        // Von unten nach oben und nur bis zum ersten bekannten Ordner: Was über ihm liegt, ist schon geprüft
+        var files = _files.GetAlternateLookup<ReadOnlySpan<char>>();
+        var folders = _folders.GetAlternateLookup<ReadOnlySpan<char>>();
+        for (var parent = unique.AsSpan(); parent.LastIndexOf('/') is var slash and >= 0;)
+        {
+            parent = parent[..slash];
+            clash |= files.Contains(parent);
+            if (!folders.Add(parent)) break;
+        }
         if (clash) findings.Add(FindingIds.ArchiveDuplicate, Verdict.Blocked, path);
         return parts[^1];
     }

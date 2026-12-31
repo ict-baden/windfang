@@ -211,6 +211,27 @@ public sealed class SqliteDialect : Dialect
         }
     }
 
+    /// <summary>
+    /// Schreibt die WAL-Datei zurück und leert sie. In der Datenbank selbst überschreibt <c>secure_delete</c>; in der WAL-Datei stünde die alte Seite sonst, bis sie zufällig wieder benutzt wird.
+    /// </summary>
+    internal override async Task<bool> ForgetAsync(CancellationToken ct)
+    {
+        await _writeGate.WaitAsync(ct);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _writer ??= Open(readOnly: false);
+            using var command = _writer.CreateCommand();
+            command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+            // Erste Spalte: 1, wenn eine noch lesende Verbindung das Leeren verhindert hat
+            return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) == 0;
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
+    }
+
     /// <inheritdoc/>
     public override async ValueTask DisposeAsync()
     {

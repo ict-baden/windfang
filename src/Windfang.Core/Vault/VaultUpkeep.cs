@@ -38,8 +38,10 @@ internal sealed class VaultFolderStep(Db db, VaultFiles files, ILogger<VaultFold
     }
 }
 
-/// <summary>Entfernt Dateien, deren Schlüssel schon vernichtet ist, und lange Unbekanntes; schließt liegengebliebene Uploads.</summary>
-internal sealed class VaultCleanupTask(Db db, VaultService vault, VaultFiles files, VaultLimits limits, Clock clock, ILogger<VaultCleanupTask> log) : IScheduledTask
+/// <summary>
+/// Entfernt Dateien, deren Schlüssel schon vernichtet ist, und lange Unbekanntes; schließt liegengebliebene Uploads. Danach vergisst auch die Datenbank die vernichteten Schlüssel.
+/// </summary>
+internal sealed class VaultCleanupTask(Db db, Dialect dialect, VaultService vault, VaultFiles files, VaultLimits limits, Clock clock, ILogger<VaultCleanupTask> log) : IScheduledTask
 {
     private const int Batch = 500;
 
@@ -53,6 +55,7 @@ internal sealed class VaultCleanupTask(Db db, VaultService vault, VaultFiles fil
     public async Task RunAsync(CancellationToken ct)
     {
         vault.CloseIdle();
+        if (!await dialect.ForgetAsync(ct)) log.LogInformation("Die WAL-Datei der Datenbank ließ sich gerade nicht leeren; der nächste Lauf holt es nach.");
         if (!files.IsAvailable) return;
         // Nach dem Zurückspielen kennt die Datenbank neuere Dateien nicht. Sie bleiben liegen, solange jemand den vorigen Stand noch zurückholen könnte.
         var keepUnknown = clock.Now - limits.KeepUnknown;

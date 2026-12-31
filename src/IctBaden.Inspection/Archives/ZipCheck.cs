@@ -26,18 +26,21 @@ internal sealed class ZipFile(ExaminedFile file, List<ZipEntry> entries)
     /// <summary>
     /// Entpackt einen Eintrag. <c>null</c>: nicht möglich oder nicht wie angekündigt, der Befund ist gemeldet. Der Aufrufer gibt das Ergebnis frei.
     /// </summary>
-    public FileContent? Open(ZipEntry entry, string path)
+    /// <param name="entry">Eintrag.</param>
+    /// <param name="path">Sein Ort für die Befunde.</param>
+    /// <param name="report"><c>false</c>, wenn er später noch einmal geöffnet und dann gemeldet wird.</param>
+    public FileContent? Open(ZipEntry entry, string path, bool report = true)
     {
         var findings = file.Findings;
         if (entry.Encrypted)
         {
-            findings.Add(FindingIds.ArchiveEncrypted, Verdict.Unchecked, path);
+            if (report) findings.Add(FindingIds.ArchiveEncrypted, Verdict.Unchecked, path);
             return null;
         }
         // Nur diese Verfahren öffnet auch ClamAV zuverlässig; zu allen anderen sagt es „OK“, ohne hineinzusehen
         if (entry.Method is not (0 or 8 or 9 or 12))
         {
-            findings.Add(FindingIds.ArchiveMethod, Verdict.Unchecked, path, ("method", entry.Method));
+            if (report) findings.Add(FindingIds.ArchiveMethod, Verdict.Unchecked, path, ("method", entry.Method));
             return null;
         }
 
@@ -82,7 +85,7 @@ internal sealed class ZipFile(ExaminedFile file, List<ZipEntry> entries)
 
         FileContent? Reject(string id)
         {
-            findings.Add(id, Verdict.Blocked, path);
+            if (report) findings.Add(id, Verdict.Blocked, path);
             return null;
         }
     }

@@ -22,7 +22,7 @@ To look around first, start `windfang --demo`: a made-up plant with four routes 
 
 ### Checking files
 
-- **Names, real types, archives, documents and programs:** misleading names, contents that do not match the ending, hidden parts in archives, macros, active contents, external links and changed signatures. Archives are looked through without unpacking them to the disk.
+- **Names, real types, archives, documents and programs:** misleading names, contents that do not match the ending, hidden parts in archives, macros, active contents, external links and changed signatures. Archives are looked through without unpacking them into folders. What two programs could read in two ways is blocked, and what the check does not know counts as *not checked*.
 - **Virus scanners** through ClamAV, ICAP or a program of your own; Microsoft Defender is experimental. A scanner has to prove regularly that it finds something, also at the end of the largest file. [Details](docs/scanners.md)
 - **In doubt, nothing passes:** no answer, an unknown answer or old signatures mean *not checked*. After new signatures, waiting files are checked again.
 

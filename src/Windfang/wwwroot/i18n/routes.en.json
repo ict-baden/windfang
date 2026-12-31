@@ -45,7 +45,7 @@
   "routes.field.maxDepth": "Archives inside archives, at most",
   "routes.field.maxEntries": "Files in an archive, at most",
   "routes.field.maxExpandedMegabytes": "Unpacked at most",
-  "routes.field.maxExpandedMegabytes.help": "Never more than all required scanners read completely.",
+  "routes.field.maxExpandedMegabytes.help": "Never more than all required scanners read completely. For unpacking, a file gets up to 8 GB of disk space, on large disks up to half of what is free.",
   "routes.field.maxMegabytes": "Largest shipment",
   "routes.field.maxMegabytes.help": "All files together. Empty means no limit.",
   "routes.field.maxRatio": "Grows by at most this factor when unpacked",

@@ -45,7 +45,7 @@
   "routes.field.maxDepth": "压缩包嵌套层数上限",
   "routes.field.maxEntries": "压缩包内文件数上限",
   "routes.field.maxExpandedMegabytes": "解压后大小上限",
-  "routes.field.maxExpandedMegabytes.help": "不会超过所有必需扫描器能完整读取的大小。",
+  "routes.field.maxExpandedMegabytes.help": "不会超过所有必需扫描器能完整读取的大小。解压时，单个文件最多可用 8 GB 磁盘空间；磁盘较大时，最多可用一半的可用空间。",
   "routes.field.maxMegabytes": "单个传送件的最大容量",
   "routes.field.maxMegabytes.help": "指全部文件的总和。留空表示不限制。",
   "routes.field.maxRatio": "解压后最多增大到多少倍",

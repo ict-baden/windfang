@@ -14,6 +14,7 @@ internal sealed class HeldContent : FileContent
     private readonly List<byte[]> _parts = [];
     private long _length;
     private long _reserved;
+    private long _onDisk;
     private SpillFile? _spill;
     private bool _finished;
 
@@ -29,6 +30,7 @@ internal sealed class HeldContent : FileContent
         {
             if (_spill is not null)
             {
+                Take(data.Length);
                 _spill.Writer.Append(data);
                 _length += data.Length;
                 return;
@@ -76,13 +78,22 @@ internal sealed class HeldContent : FileContent
     {
         _spill?.Dispose();
         _spill = null;
+        _memory.ReturnDisk(_onDisk);
+        _onDisk = 0;
         _parts.Clear();
         _memory.Release(_reserved);
         _reserved = 0;
     }
 
+    private void Take(long bytes)
+    {
+        _memory.TakeDisk(bytes);
+        _onDisk += bytes;
+    }
+
     private void Spill()
     {
+        Take(_length);
         var spill = new SpillFile(_memory.Folder);
         _spill = spill;
         var rest = _length;
@@ -139,9 +150,18 @@ internal sealed class HeldContent : FileContent
 }
 
 /// <summary>Gemeinsame Grenze für alles, was gerade entpackt im Speicher liegt, und der Ort für den Rest.</summary>
-internal sealed class HeldMemory(string folder, long limit = 64L << 20)
+/// <param name="folder">Ordner für Zwischendateien.</param>
+/// <param name="space">Genehmigt den Platz dort.</param>
+/// <param name="ct">Abbruch.</param>
+/// <param name="limit">So viel bleibt im Speicher.</param>
+internal sealed class HeldMemory(string folder, ITempSpace space, CancellationToken ct, long limit = 64L << 20)
 {
+    /// <summary>In solchen Stücken wird Platz erbeten; mehr ist nie genehmigt und noch nicht geschrieben.</summary>
+    public const long Step = 64L << 20;
+
     private long _used;
+    private long _granted;
+    private long _written;
 
     public string Folder => folder;
 
@@ -153,4 +173,27 @@ internal sealed class HeldMemory(string folder, long limit = 64L << 20)
     }
 
     public void Release(long bytes) => _used -= bytes;
+
+    /// <summary>Vor jedem Schreiben auf den Datenträger.</summary>
+    /// <exception cref="SpaceRefusedException">Es ist kein Platz.</exception>
+    public void TakeDisk(long bytes)
+    {
+        while (_written + bytes > _granted)
+        {
+            var pending = space.TakeAsync(Step, ct);
+            var answer = pending.IsCompleted ? pending.Result : pending.AsTask().GetAwaiter().GetResult();
+            if (answer != SpaceAnswer.Granted) throw new SpaceRefusedException(answer == SpaceAnswer.TooLarge);
+            _granted += Step;
+        }
+        _written += bytes;
+    }
+
+    public void ReturnDisk(long bytes)
+    {
+        _written -= bytes;
+        var unused = (_granted - _written) / Step * Step;
+        if (unused == 0) return;
+        _granted -= unused;
+        space.Return(unused);
+    }
 }

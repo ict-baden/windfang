@@ -161,7 +161,7 @@ A module has a folder in `Windfang.Core` and one in `Windfang/Api`. Everything i
 | Demo data | class implementing `IDemoSeeder`. While the data is created, the clock starts 90 days ago (`context.Time.TravelTo`), so that shipments and history arise through the real services at their own time. Names are in `demo.<language>.json`. The accounts are in `DemoAccounts.All`, one person per role |
 | Connections to the outside | `WindfangOptions.RequireReachable` right before connecting; the demo must never leave the computer |
 | Folders | below the data folder only with `DataFolder.CreateFolder`; files for the service account created by a command with sudo: `UnixOwner.GiveBack` |
-| Configuration | `WindfangOptions.VaultFolder` (`vaultFolder`, else `tresor` in the data folder), `WindfangOptions.ScannerCommands` (`scannerCommands`, only in `windfang.json`) |
+| Configuration | `WindfangOptions.VaultFolder` (`vaultFolder`, else `tresor` in the data folder), `WindfangOptions.InspectionFolder` (`inspectionFolder`, else `tmp/pruefung`), `WindfangOptions.ScannerCommands` (`scannerCommands`, only in `windfang.json`) |
 | Large bodies | the limit is 1 MiB; an endpoint that receives chunks says `.LargeBody()` and reads the body as a stream; the limit is then `maxRequestMegabytes` |
 
 ### Rights on routes

@@ -30,7 +30,7 @@ The demo (`--demo`) uses made-up data in a temporary folder and deletes it at th
 ## Deleting
 
 - **A person:** delete the account. The name and the network addresses it was used from stay in the audit log, which cannot be changed; the name also stays with shipments and decisions.
-- **Files:** withdraw a shipment, or wait until its time is up. First the key is destroyed, then the encrypted file. SQLite overwrites the place where the key was; a copy, still encrypted with the master key, can remain in its write-ahead log (`windfang.db-wal`) for some hours and in [older backups](backup.md#the-files-of-the-shipments). Checksum, findings and decisions stay.
+- **Files:** withdraw a shipment, or wait until its time is up. First the key is destroyed, then the encrypted file. SQLite overwrites the place where the key was; a copy, still encrypted with the master key, can remain in its write-ahead log (`windfang.db-wal`) for about an hour, until the hourly cleanup empties it, and in [older backups](backup.md#the-files-of-the-shipments). Checksum, findings and decisions stay.
 - **Everything:** stop the server, `windfang service uninstall`, then delete the data folder, a vault in a folder of its own, the PostgreSQL database if you use one, and the backups.
 
 If you ask for help, please do not send databases, keys or files from your shipments; see [SUPPORT.md](../SUPPORT.md).

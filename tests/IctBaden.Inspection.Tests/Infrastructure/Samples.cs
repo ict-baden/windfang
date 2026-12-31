@@ -79,7 +79,7 @@ internal static class Samples
 
     public static byte[] Office(string mainType, string moreTypes, (string Name, byte[] Data)[] parts) => Zip.Of(
     [
-        ("[Content_Types].xml", Encoding.UTF8.GetBytes($"""<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="{mainType}"/>{moreTypes}</Types>""")),
+        ("[Content_Types].xml", Encoding.UTF8.GetBytes($"""<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="bin" ContentType="application/vnd.openxmlformats-officedocument.oleObject"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="{mainType}"/>{moreTypes}</Types>""")),
         ("_rels/.rels", Encoding.UTF8.GetBytes(Relations(("officeDocument", "word/document.xml", false)))),
         .. parts,
     ]);

@@ -107,7 +107,7 @@ internal sealed class ExaminedFile(Examination examination, string name, string 
 
     private static bool FitsContainer(string? container, string type) => container is null || container == type || container switch
     {
-        "zip" => type is "docx" or "docm" or "xlsx" or "xlsm" or "xlsb" or "pptx" or "pptm" or "vsdx" or "vsdm" or "odt" or "ods" or "odp" or "java" or "package",
+        "zip" => type is "docx" or "docm" or "xlsx" or "xlsm" or "xlsb" or "pptx" or "pptm" or "vsdx" or "vsdm" or "odt" or "ods" or "odp" or "odg" or "odf" or "java" or "package",
         "ole" => type is "doc" or "xls" or "ppt" or "msi",
         "xml" => type is "l5x" or "svg",
         _ => false,

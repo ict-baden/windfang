@@ -118,6 +118,14 @@ internal sealed class Examination(InspectionPolicy policy, HeldMemory memory, lo
     public static bool IsBrokenData(Exception ex) => ex is InvalidDataException || ex.GetType().Name == "ZLibException";
 
     /// <summary>
+    /// Prüft einen Inhalt, der je nach Programm unter verschiedenen Namen herauskommt. Jede Endung zählt einmal; das schlechteste Urteil gewinnt ohnehin.
+    /// </summary>
+    public void ExamineAs(IEnumerable<string> names, FileContent content, Surroundings around)
+    {
+        foreach (var name in names.DistinctBy(NameRules.Extension)) Examine(name, content, around.Of(name), around);
+    }
+
+    /// <summary>
     /// Prüft eine Datei: echter Typ, Vergleich mit der Endung, dann der Inhalt. Der Name selbst ist schon geprüft. Liefert die Kennung des Typs.
     /// </summary>
     public string? Examine(string name, FileContent content, string path, Surroundings around)
@@ -154,18 +162,24 @@ internal sealed class Examination(InspectionPolicy policy, HeldMemory memory, lo
             "pdf" => file.Decide("pdf", () => PdfCheck.Run(file)),
             "rtf" => file.Decide("rtf", () => RtfCheck.Run(file)),
             "pe" => file.Decide("pe", () => PeCheck.Run(file)),
-            "png" or "jpeg" or "gif" or "bmp" or "webp" => file.Decide(type, () => Image(file, type)),
+            "png" or "jpeg" or "gif" or "bmp" or "webp" => file.Decide(type, () => Image(type, content, path)),
             not null => file.Decide(type),
             null => Unnamed(file),
         };
     }
 
-    private void Image(ExaminedFile file, string type)
+    /// <summary>Ein Bild: Sein Aufbau stimmt, und dahinter steht nichts mehr.</summary>
+    public void Image(string type, FileContent content, string path)
     {
-        var end = ImageProbe.End(type, file.Content);
+        var end = ImageProbe.End(type, content);
         if (end is null) return;
-        if (end < 0) Findings.Add(FindingIds.TypeNotAsNamed, Verdict.Blocked, file.Path, ("expected", TypeKey(type)));
-        else if (end < file.Content.Length) Findings.Add(FindingIds.TypeTrailing, Verdict.Notice, file.Path, ("bytes", file.Content.Length - end));
+        if (end < 0) Findings.Add(FindingIds.TypeNotAsNamed, Verdict.Blocked, path, ("expected", TypeKey(type)));
+        else if (end < content.Length)
+        {
+            // Hinter Fotos stehen oft weitere Bilder der Kamera, ein Archiv gehört dort nicht hin
+            if (!ZipDirectory.EndsLikeZip(content) && ZipDirectory.HoldsZip(content.Slice(end.Value, content.Length - end.Value))) Findings.Add(FindingIds.ArchivePrefix, Verdict.Blocked, path);
+            Findings.Add(FindingIds.TypeTrailing, Verdict.Notice, path, ("bytes", content.Length - end));
+        }
     }
 
     /// <summary>Alles ohne Kennbytes: Text oder unbekannt.</summary>
@@ -203,10 +217,15 @@ internal sealed class Examination(InspectionPolicy policy, HeldMemory memory, lo
                 TextCheck.Characters(file.Content, kind, file.Path, Findings, false, ct);
                 TextCheck.Json(file.Content, kind, file.Path, Findings, ct);
             }),
+            // Browser lesen .xhtml als XML; dort sind Namensräume und die Schreibweise der Elemente andere als in HTML
+            "html" when file.Extension == "xhtml" => Xml(file, type),
             "html" => file.Decide("html", () =>
             {
                 TextCheck.Characters(file.Content, kind, file.Path, Findings, false, ct);
-                if (TextCheck.HasActiveMarkup(file.Content, kind, ct)) Findings.Add(FindingIds.MarkupActive, Active, file.Path);
+                var page = HtmlCheck.Run(file.Content, kind, ct);
+                if (page.Active) Findings.Add(FindingIds.MarkupActive, Active, file.Path);
+                // Nach dem ersten Fund ist der Rest nicht gelesen; das zählt nur, wo aktive Inhalte erlaubt sind, und dort ändert es nichts
+                else if (page.Ambiguous || page.Unclear) Findings.Add(FindingIds.MarkupUnclear, page.Ambiguous ? Verdict.Blocked : Verdict.Unchecked, file.Path);
             }),
             "intelhex" or "srec" => TextCheck.Firmware(type, file.Content, kind, file.Path, Findings, ct) is null ? file.NotAsNamed(type) : file.Decide(type),
             "step" when !start.StartsWith("iso-10303-21;", StringComparison.Ordinal) => file.NotAsNamed(type),
@@ -217,44 +236,63 @@ internal sealed class Examination(InspectionPolicy policy, HeldMemory memory, lo
     private string? Xml(ExaminedFile file, string type)
     {
         string? root = null;
-        var active = false;
-        var stylesheet = false;
-        var fine = XmlCheck.Report(file.Content, file.Path, Findings, ct, reader =>
+        FlatDocument? office = null;
+        var (active, stylesheet, application) = (false, false, false);
+        try
         {
-            if (reader.NodeType == System.Xml.XmlNodeType.ProcessingInstruction) stylesheet |= reader.Name == "xml-stylesheet";
-            if (reader.NodeType != System.Xml.XmlNodeType.Element) return;
-            root ??= reader.LocalName;
-            active |= IsActive(reader);
-        });
-        if (!fine) return file.Decide(type);
-        var actual = root switch { "svg" => "svg", "RSLogix5000Content" => "l5x", "html" => "html", _ => "xml" };
-        // SVG und L5X heißen oft einfach .xml, das ist kein Widerspruch
-        if (type == "xml" && actual is "l5x" or "svg") actual = file.Claimed?.Id == "xml" ? "xml" : actual;
-        return file.Decide(actual, () =>
+            var fine = XmlCheck.Report(file.Content, file.Path, Findings, ct, reader =>
+            {
+                if (reader.NodeType == System.Xml.XmlNodeType.ProcessingInstruction)
+                {
+                    stylesheet |= reader.Name == "xml-stylesheet";
+                    application |= reader.Name == "mso-application";
+                }
+                if (reader.NodeType == System.Xml.XmlNodeType.Element)
+                {
+                    if (root is null) office = FlatDocument.For(file, reader, application);
+                    root ??= reader.LocalName;
+                    active |= IsActive(reader, stylesheet);
+                }
+                office?.Visit(reader);
+            }, type == "html" ? DocumentTypes.Xhtml : DocumentTypes.None);
+            if (!fine) return file.Decide(type);
+            var actual = root switch { "svg" => "svg", "RSLogix5000Content" => "l5x", "html" => "html", _ => "xml" };
+            // SVG und L5X heißen oft einfach .xml, das ist kein Widerspruch
+            if (type == "xml" && actual is "l5x" or "svg") actual = file.Claimed?.Id == "xml" ? "xml" : actual;
+            return file.Decide(actual, () =>
+            {
+                if (active) Findings.Add(FindingIds.MarkupActive, Active, file.Path);
+                if (stylesheet) Findings.Add(FindingIds.XmlStylesheet, Verdict.Notice, file.Path);
+                office?.Finish();
+            });
+        }
+        finally
         {
-            if (active) Findings.Add(FindingIds.MarkupActive, Active, file.Path);
-            if (stylesheet) Findings.Add(FindingIds.XmlStylesheet, Verdict.Notice, file.Path);
-        });
+            office?.Dispose();
+        }
     }
 
     /// <summary>Skripte und Ereignisse in SVG und XHTML, dazu Skripte in Stylesheets.</summary>
-    private static bool IsActive(System.Xml.XmlReader reader)
+    /// <param name="reader">Steht auf einem Element.</param>
+    /// <param name="styled">Ein Stylesheet baut aus der Datei eine Webseite; dann gilt „script“ auch ohne Namensraum.</param>
+    private static bool IsActive(System.Xml.XmlReader reader, bool styled)
     {
-        var markup = reader.NamespaceURI is "http://www.w3.org/2000/svg" or "http://www.w3.org/1999/xhtml";
-        if (reader.LocalName == "script" && (markup || reader.NamespaceURI == "urn:schemas-microsoft-com:xslt")) return true;
+        const string transform = "http://www.w3.org/1999/XSL/Transform";
+        var (name, space) = (reader.LocalName, reader.NamespaceURI);
+        var page = space == "http://www.w3.org/1999/xhtml";
+        var markup = page || space is "http://www.w3.org/2000/svg" or "http://www.w3.org/1998/Math/MathML";
+        if (name == "script" && (markup || styled || space == "urn:schemas-microsoft-com:xslt")) return true;
+        if (styled && space == transform && name == "element" && reader.GetAttribute("name") is { } made && made.EndsWith("script", StringComparison.OrdinalIgnoreCase)) return true;
         if (!markup) return false;
-        if (reader.LocalName is "foreignObject" or "iframe" or "object" or "embed") return true;
-        for (var i = 0; i < reader.AttributeCount; i++)
+        if (name == "foreignObject" || MarkupRules.IsActiveElement(name)) return true;
+        if (page && name == "meta" && reader.GetAttribute("http-equiv")?.Trim().Equals("refresh", StringComparison.OrdinalIgnoreCase) == true) return true;
+        var hit = false;
+        for (var more = reader.MoveToFirstAttribute(); more && !hit; more = !hit && reader.MoveToNextAttribute())
         {
-            reader.MoveToAttribute(i);
-            var value = reader.Value.AsSpan().TrimStart();
-            var hit = reader.LocalName.StartsWith("on", StringComparison.OrdinalIgnoreCase) || value.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase) || value.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase);
-            if (!hit) continue;
-            reader.MoveToElement();
-            return true;
+            hit = MarkupRules.IsActiveAttribute(reader.LocalName) || MarkupRules.IsActiveValue(reader.Value) || MarkupRules.IsActiveAnimation(reader.LocalName, reader.Value);
         }
         reader.MoveToElement();
-        return false;
+        return hit;
     }
 
     /// <summary>

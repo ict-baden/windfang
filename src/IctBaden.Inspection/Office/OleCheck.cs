@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 using System.Buffers.Binary;
 using System.Text;
+using IctBaden.Inspection.Archives;
 using IctBaden.Inspection.Content;
+using IctBaden.Inspection.Names;
+using IctBaden.Inspection.Types;
 
 namespace IctBaden.Inspection.Office;
 
@@ -9,6 +12,10 @@ namespace IctBaden.Inspection.Office;
 internal static class OleCheck
 {
     private const int LargestStream = 256 << 20;
+
+    /// <summary>Ströme an der Wurzel, die sagen, was für ein Dokument es ist.</summary>
+    private static readonly string[] Roots = ["WordDocument", "Workbook", "Book", "PowerPoint Document"];
+
     private static readonly Guid Installer = new("000C1084-0000-0000-C000-000000000046");
     private static readonly Guid Patch = new("000C1086-0000-0000-C000-000000000046");
     private static readonly Guid Transform = new("000C1082-0000-0000-C000-000000000046");
@@ -21,25 +28,36 @@ internal static class OleCheck
             file.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, file.Path);
             return file.Decide(file.Claimed?.Id is "doc" or "xls" or "ppt" or "msi" or "ole" ? file.Claimed.Id : "ole");
         }
+        if (ole.Ambiguous) file.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, file.Path);
         if (ole.RootClass == Installer || ole.RootClass == Patch || ole.RootClass == Transform) return file.Decide("msi");
-        if (ole.Has("EncryptedPackage"))
+        if (ole.HasAtRoot("EncryptedPackage") && !ole.HasAtRoot("WordDocument") && !ole.HasAtRoot("Workbook"))
         {
             // Eine .docx mit Kennwort ist außen OLE; das ist kein Widerspruch zur Endung
             file.Findings.Add(FindingIds.OfficeEncrypted, Verdict.Unchecked, file.Path);
             return file.Decide(OfficePackage.TypeByExtension(file.Claimed) ?? "ole");
         }
 
-        if (ole.Stream("WordDocument") is { } word) return file.Decide("doc", () => Word(file, ole, word));
-        if ((ole.Stream("Workbook") ?? ole.Stream("Book")) is { } book) return file.Decide("xls", () => Excel(file, ole, book));
-        if (ole.Has("PowerPoint Document"))
-        {
-            return file.Decide("ppt", () =>
-            {
-                Common(file, ole);
-                file.Findings.Add(FindingIds.OfficePptMacros, Verdict.Unchecked, file.Path);
-            });
-        }
-        return file.Decide("ole", () => Common(file, ole));
+        // Zwei Hauptteile nebeneinander: Die Endung entscheidet, welches Programm welchen öffnet. „Workbook“ und „Book“ zusammen schreibt Excel selbst, für ältere Fassungen
+        var main = new List<string>();
+        if (ole.HasAtRoot("WordDocument")) main.Add("doc");
+        if (ole.HasAtRoot("Workbook") || ole.HasAtRoot("Book")) main.Add("xls");
+        if (ole.HasAtRoot("PowerPoint Document")) main.Add("ppt");
+        if (main.Count > 1) file.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, file.Path);
+        return file.Decide(main.FirstOrDefault() ?? "ole", () => Inspect(file, ole));
+    }
+
+    /// <summary>Alle Ströme mit Text oder Tabellen zählen, auch in Unterordnern: Dort liegen eingebettete Dokumente, die ein Doppelklick öffnet.</summary>
+    private static void Inspect(ExaminedFile file, CompoundFile ole)
+    {
+        Common(file, ole);
+        Documents(ole, file.Examination, file.Path);
+        if (ole.Has("PowerPoint Document")) file.Findings.Add(FindingIds.OfficePptMacros, Verdict.Unchecked, file.Path);
+    }
+
+    public static void Documents(CompoundFile ole, Examination examination, string path)
+    {
+        foreach (var word in ole.Streams("WordDocument")) Word(examination, path, ole, word);
+        foreach (var book in ole.Streams("Workbook", "Book")) Excel(examination, path, ole, book);
     }
 
     /// <summary>VBA-Projekt: Ordner <c>VBA</c> mit seinen festen Strömen, egal wo es hängt.</summary>
@@ -48,82 +66,136 @@ internal static class OleCheck
     /// <summary>Enthält eine fremde Datei, nicht nur den Zustand eines Elements.</summary>
     public static bool HasPackage(CompoundFile ole) => ole.Has("\u0001Ole10Native") || ole.Has("Package");
 
-    /// <summary>Holt aus einem eingebetteten Objekt die Datei heraus, die ein Doppelklick öffnen würde, und prüft sie.</summary>
-    public static void Embedded(CompoundFile ole, Examination examination, string path, Surroundings around)
+    /// <summary>
+    /// Geht alle Ströme durch. Eingebettete Dateien werden herausgeholt und geprüft, ebenso jedes Programm und jedes Archiv, gleich wie der Strom heißt. Was nicht zu einem Dokument gehört und
+    /// sich nicht erkennen lässt, ist nicht prüfbar.
+    /// </summary>
+    /// <param name="ole">Behälter.</param>
+    /// <param name="examination">Prüfung.</param>
+    /// <param name="path">Sein Ort.</param>
+    /// <param name="enter">Eine Ebene tiefer; erst gefragt, wenn wirklich etwas darin steckt.</param>
+    public static void Streams(CompoundFile ole, Examination examination, string path, Func<Surroundings> enter)
     {
-        foreach (var entry in ole.Entries.Where(e => e.IsStream))
+        if (ole.Ambiguous) examination.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, path);
+        var macros = HasMacros(ole);
+        // In „vbaProject.bin“ liegt nichts als das Projekt; in einem Dokument hat es seinen eigenen Ordner
+        var project = macros && !Roots.Any(ole.HasAtRoot);
+        foreach (var entry in ole.Entries)
         {
-            if (entry.Name is not ("\u0001Ole10Native" or "Package" or "CONTENTS" or "EmbeddedOdf")) continue;
-            if (entry.Length > LargestStream || ole.Read(entry, LargestStream) is not { } data)
+            if (!entry.IsStream || entry.Length == 0) continue;
+            examination.Cancelled.ThrowIfCancellationRequested();
+            var file = entry.Name is "\u0001Ole10Native" or "Package" or "CONTENTS" or "EmbeddedOdf";
+            var known = file || OleNames.IsKnown(entry) || macros && (project || OleNames.IsMacroPart(entry));
+            using var content = ole.Open(entry);
+            if (content is null)
             {
-                examination.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, path);
+                examination.Findings.Add(file ? FindingIds.OfficeDamaged : FindingIds.OfficeUnknownPart, file ? Verdict.Blocked : Verdict.Unchecked, path);
                 continue;
             }
-            examination.CountExpanded(data.Length);
-            var (name, file) = entry.Name == "\u0001Ole10Native" ? Native(data) : (entry.Name.ToLowerInvariant(), data);
-            if (file.Length == 0) continue;
-            using var content = new MemoryContent(file);
+            if (file) Embedded(entry, content, examination, path, enter());
+            else Stream(entry, content, known, examination, path, enter);
+        }
+    }
+
+    /// <summary>Holt die Datei heraus, die ein Doppelklick öffnen würde, und prüft sie.</summary>
+    private static void Embedded(CompoundEntry entry, FileContent content, Examination examination, string path, Surroundings around)
+    {
+        examination.CountExpanded(content.Length);
+        if (entry.Name != "\u0001Ole10Native")
+        {
+            Examine(entry.Name.ToLowerInvariant(), content);
+            return;
+        }
+        if (content.Length > LargestStream)
+        {
+            examination.Findings.Add(FindingIds.ArchiveUnreadable, Verdict.Unchecked, path);
+            return;
+        }
+        var (name, data) = Native(content.Take(0, LargestStream));
+        if (data.Length == 0) return;
+        using var file = new MemoryContent(data);
+        Examine(name, file);
+
+        void Examine(string shown, FileContent part)
+        {
+            examination.CheckEntrySize(part.Length, around.Of(shown));
+            examination.Examine(shown, part, around.Of(shown), around);
+        }
+    }
+
+    /// <summary>Ein Strom, der keine eingebettete Datei sein soll.</summary>
+    private static void Stream(CompoundEntry entry, FileContent content, bool known, Examination examination, string path, Func<Surroundings> enter)
+    {
+        var findings = examination.Findings;
+        var name = OleNames.Shown(entry.Name);
+        var type = TypeDetector.Detect(content);
+        if (type is "png" or "jpeg" or "gif" or "bmp" or "tiff" or "webp" or "ico")
+        {
+            examination.Image(type, content, path);
+            if (ZipDirectory.EndsLikeZip(content)) findings.Add(FindingIds.ArchivePrefix, Verdict.Blocked, path);
+            return;
+        }
+        // Ohne Kennbytes sagt nur der Name, dass jemand den Strom als Skript oder Webseite wieder herausholen soll
+        if (type is not null || !known && FileTypes.ByExtension(NameRules.Extension(name)) is { Group: FileTypeGroup.Script or FileTypeGroup.Program } or { Id: "html" })
+        {
+            var around = enter();
+            findings.Add(FindingIds.OfficeEmbedded, Verdict.Notice, path);
+            examination.CountExpanded(content.Length);
             examination.CheckEntrySize(content.Length, around.Of(name));
             examination.Examine(name, content, around.Of(name), around);
         }
+        else if (!known && ZipDirectory.HoldsZip(content)) findings.Add(FindingIds.ArchivePrefix, Verdict.Blocked, path);
+        // Neuere Fassungen von Word legen in ihren eigenen Strömen Formen als ZIP ab, aber mittendrin
+        else if (!known || ZipDirectory.EndsLikeZip(content)) findings.Add(FindingIds.OfficeUnknownPart, Verdict.Unchecked, path);
     }
 
     private static void Common(ExaminedFile file, CompoundFile ole)
     {
+        Surroundings? inside = null;
+        // Andere Dokumente (.msg, .vsd) sind ohnehin nicht prüfbar; ihre Ströme heißen, wie sie wollen
+        if (Roots.Any(ole.HasAtRoot) || HasPackage(ole)) Streams(ole, file.Examination, file.Path, () => inside ??= file.Enter());
         var active = file.Examination.Active;
         if (HasMacros(ole)) file.Findings.Add(FindingIds.OfficeMacros, active, file.Path);
         // Word legt den Ordner „ObjectPool“ auch leer an; erst diese Einträge gehören zu einem Objekt
         if (ole.Entries.Any(e => e.Name is "\u0001Ole10Native" or "\u0003ObjInfo" || !e.IsStream && e.Name.StartsWith("MBD", StringComparison.Ordinal)))
-        {
             file.Findings.Add(FindingIds.OfficeOle, active, file.Path);
-            Embedded(ole, file.Examination, file.Path, file.Enter());
-        }
         if (ole.Entries.Any(e => e.Name.Equals("\u0003OCXNAME", StringComparison.OrdinalIgnoreCase) || e.Name.Equals("OCXDATA", StringComparison.OrdinalIgnoreCase))) file.Findings.Add(FindingIds.OfficeActiveX, active, file.Path);
     }
 
-    private static void Word(ExaminedFile file, CompoundFile ole, CompoundEntry entry)
+    private static void Word(Examination examination, string path, CompoundFile ole, CompoundEntry entry)
     {
-        Common(file, ole);
         var data = ole.Read(entry, LargestStream);
         if (data is null || data.Length < 32 || BinaryPrimitives.ReadUInt16LittleEndian(data) is not (0xA5EC or 0xA5DC))
         {
-            file.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, file.Path);
+            examination.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, path);
             return;
         }
-        file.Examination.CountExpanded(data.Length);
-        if ((BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(10)) & 0x0100) != 0) file.Findings.Add(FindingIds.OfficeEncrypted, Verdict.Unchecked, file.Path);
-        if (entry.Length > LargestStream) file.Findings.Add(FindingIds.ArchiveUnreadable, Verdict.Unchecked, file.Path);
-        if (HasDdeField(data)) file.Findings.Add(FindingIds.OfficeDde, file.Examination.Active, file.Path);
-    }
+        examination.CountExpanded(data.Length);
+        var encrypted = (BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(10)) & 0x0100) != 0;
+        if (encrypted) examination.Findings.Add(FindingIds.OfficeEncrypted, Verdict.Unchecked, path);
+        if (entry.Length > LargestStream) examination.Findings.Add(FindingIds.ArchiveUnreadable, Verdict.Unchecked, path);
+        var word = OldWord.Read(data, Beside);
+        if (word.Dde) examination.Findings.Add(FindingIds.OfficeDde, examination.Active, path);
+        if (word.Unclear && !encrypted) examination.Findings.Add(FindingIds.OfficeUnknownPart, Verdict.Unchecked, path);
+        // Die eigene Vorlage nennt jede Datei; nur eine fremde lädt etwas nach
+        if (word.Template is { } template && !encrypted && !OfficeParts.IsLocal(template)) examination.Findings.Add(FindingIds.OfficeExternal, examination.Active, path, ("target", template));
 
-    /// <summary>Feldanfang (0x13), Leerzeichen, dann DDE oder DDEAUTO; je Zeichen ein oder zwei Byte.</summary>
-    private static bool HasDdeField(ReadOnlySpan<byte> data)
-    {
-        for (int at; (at = data.IndexOf((byte)0x13)) >= 0;)
-        {
-            data = data[(at + 1)..];
-            foreach (var wide in (ReadOnlySpan<bool>)[false, true])
-            {
-                var field = wide ? data.Length > 1 && data[0] == 0 ? data[1..] : default : data;
-                var text = wide ? Encoding.Unicode.GetString(field[..Math.Min(field.Length & ~1, 64)]) : Encoding.Latin1.GetString(field[..Math.Min(field.Length, 32)]);
-                if (text.TrimStart(' ', '"', '\t').StartsWith("DDE", StringComparison.OrdinalIgnoreCase)) return true;
-            }
-        }
-        return false;
+        // Die Tabelle liegt im selben Ordner; ein eingebettetes Dokument hat seine eigene
+        FileContent? Beside(string name) =>
+            ole.Entries.FirstOrDefault(e => e.IsStream && e.Folder == entry.Folder && e.AtRoot == entry.AtRoot && e.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } table ? ole.Open(table) : null;
     }
 
     /// <summary>Sätze der Arbeitsmappe: Makroblätter, Verschlüsselung, DDE-Verknüpfungen.</summary>
-    private static void Excel(ExaminedFile file, CompoundFile ole, CompoundEntry entry)
+    private static void Excel(Examination examination, string path, CompoundFile ole, CompoundEntry entry)
     {
-        Common(file, ole);
         var data = ole.Read(entry, LargestStream);
         if (data is null || data.Length < 8 || (BinaryPrimitives.ReadUInt16LittleEndian(data) & 0xFF) != 0x09)
         {
-            file.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, file.Path);
+            examination.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, path);
             return;
         }
-        file.Examination.CountExpanded(data.Length);
-        var active = file.Examination.Active;
+        examination.CountExpanded(data.Length);
+        var active = examination.Active;
         var (excel4, encrypted, hidden, dde, ended) = (false, false, false, false, false);
         for (var at = 0; at + 4 <= data.Length;)
         {
@@ -155,12 +227,12 @@ internal static class OleCheck
             // Hinter der Verschlüsselung sind nur noch die Kopfdaten der Sätze lesbar
             if (encrypted) break;
         }
-        if (excel4) file.Findings.Add(FindingIds.OfficeExcel4, active, file.Path);
-        if (hidden) file.Findings.Add(FindingIds.OfficeHiddenSheet, Verdict.Notice, file.Path);
-        if (dde) file.Findings.Add(FindingIds.OfficeDde, active, file.Path);
-        if (encrypted) file.Findings.Add(FindingIds.OfficeEncrypted, Verdict.Unchecked, file.Path);
-        else if (!ended) file.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, file.Path);
-        if (entry.Length > LargestStream) file.Findings.Add(FindingIds.ArchiveUnreadable, Verdict.Unchecked, file.Path);
+        if (excel4) examination.Findings.Add(FindingIds.OfficeExcel4, active, path);
+        if (hidden) examination.Findings.Add(FindingIds.OfficeHiddenSheet, Verdict.Notice, path);
+        if (dde) examination.Findings.Add(FindingIds.OfficeDde, active, path);
+        if (encrypted) examination.Findings.Add(FindingIds.OfficeEncrypted, Verdict.Unchecked, path);
+        else if (!ended) examination.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, path);
+        if (entry.Length > LargestStream) examination.Findings.Add(FindingIds.ArchiveUnreadable, Verdict.Unchecked, path);
     }
 
     /// <summary>„Ole10Native“ des Objektpaketierers: Länge, Kennung, Beschriftung, Dateiname, Pfad, dann die Datei.</summary>

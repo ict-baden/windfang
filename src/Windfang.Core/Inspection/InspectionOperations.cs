@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using IctBaden.Inspection;
 using IctBaden.Inspection.Scanners;
 using IctBaden.Inspection.Worker;
 using Microsoft.Extensions.Logging;
@@ -9,10 +10,10 @@ using Windfang.Core.Security;
 namespace Windfang.Core.Inspection;
 
 /// <summary>Ordner und Programm, mit denen geprüft wird.</summary>
-internal sealed class InspectionPlaces(DataFolder folder)
+internal sealed class InspectionPlaces(DataFolder folder, WindfangOptions options)
 {
     /// <summary>Große entpackte Dateien während der Prüfung, immer mit Wegwerfschlüssel.</summary>
-    public string Unpacked { get; } = folder.Path(Path.Combine("tmp", "pruefung"));
+    public string Unpacked { get; } = folder.Path(options.InspectionFolder);
 
     /// <summary>Klartext für Scanner, die eine Datei brauchen (Befehlszeile, Defender), nur solange sie lesen.</summary>
     public string Scanner { get; } = folder.Path(Path.Combine("tmp", "scanner"));
@@ -26,14 +27,14 @@ internal sealed class InspectionPlaces(DataFolder folder)
     /// <summary>
     /// Der Hilfsprozess ist dieses Programm selbst. Läuft es über <c>dotnet</c> (Entwicklung, Tests), steht es als <c>windfang.dll</c> im eigenen Ordner.
     /// </summary>
-    public static IsolatedInspectorOptions Worker(string unpacked)
+    public static IsolatedInspectorOptions Worker(string unpacked, Func<ITempSpace> space)
     {
         const string command = "inspect-worker", name = "windfang";
         var own = Environment.ProcessPath;
-        if (own is not null && Path.GetFileNameWithoutExtension(own).Equals(name, StringComparison.OrdinalIgnoreCase)) return new() { Program = own, Arguments = [command], TempFolder = unpacked };
+        if (own is not null && Path.GetFileNameWithoutExtension(own).Equals(name, StringComparison.OrdinalIgnoreCase)) return new() { Program = own, Arguments = [command], TempFolder = unpacked, TempSpace = space };
         var dotnet = own is not null && Path.GetFileNameWithoutExtension(own).Equals("dotnet", StringComparison.OrdinalIgnoreCase) ? own
             : Environment.GetEnvironmentVariable("DOTNET_ROOT") is { Length: > 0 } root ? Path.Combine(root, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet") : "dotnet";
-        return new() { Program = dotnet, Arguments = [Path.Combine(AppContext.BaseDirectory, name + ".dll"), command], TempFolder = unpacked };
+        return new() { Program = dotnet, Arguments = [Path.Combine(AppContext.BaseDirectory, name + ".dll"), command], TempFolder = unpacked, TempSpace = space };
     }
 }
 

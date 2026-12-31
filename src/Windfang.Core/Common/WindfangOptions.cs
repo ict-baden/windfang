@@ -74,6 +74,12 @@ public sealed record WindfangOptions
     public string VaultFolder { get; init; } = "tresor";
 
     /// <summary>
+    /// Ordner, in dem die Prüfung große Archive auspackt, verschlüsselt und nur solange sie läuft. Relative Pfade gelten ab dem Datenordner. Auf einem eigenen Laufwerk kann ein riesiges Archiv der
+    /// Datenbank und dem Tresor keinen Platz nehmen.
+    /// </summary>
+    public string InspectionFolder { get; init; } = "tmp/pruefung";
+
+    /// <summary>
     /// Virenscanner über die Befehlszeile, nach Namen; das Format beschreibt docs/scanners.md. Sie stehen nur in der Datei <c>windfang.json</c> auf dem Server: Wer sie im Browser
     /// ändern könnte, könnte dort Programme starten.
     /// </summary>

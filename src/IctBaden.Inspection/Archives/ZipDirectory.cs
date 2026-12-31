@@ -35,11 +35,36 @@ internal static class ZipDirectory
     private const int EndBytes = 22;
     private static readonly Encoding Dos = CodePagesEncodingProvider.Instance.GetEncoding(437)!;
 
+    /// <summary>Shift-JIS, GBK, Koreanisch, Big5 und GB18030.</summary>
+    private static readonly Encoding[] DoubleByte = [.. new[] { 932, 936, 949, 950, 54936 }.Select(page => CodePagesEncodingProvider.Instance.GetEncoding(page, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!)];
+
     /// <summary>Endet irgendeine Datei mit einem vollständigen ZIP-Verzeichnis?</summary>
     public static bool EndsLikeZip(FileContent content)
     {
         var end = FindEnd(content, out _);
-        if (end < 0) return false;
+        return end >= 0 && IsEnd(content, end);
+    }
+
+    /// <summary>
+    /// Steckt am Ende ein ZIP, auch wenn dahinter noch etwas steht? Entpacker suchen das Verzeichnis auf den letzten 64 KB. Nur für Daten, in denen ein Archiv nichts verloren hat: In einem TAR
+    /// oder einem alten Word-Dokument liegt ein eingebettetes ZIP mit Recht so.
+    /// </summary>
+    public static bool HoldsZip(FileContent content)
+    {
+        if (EndsLikeZip(content)) return true;
+        var bytes = (int)Math.Min(content.Length, ushort.MaxValue + EndBytes);
+        var from = content.Length - bytes;
+        var tail = content.Take(from, bytes).AsSpan();
+        for (int at; (at = tail.LastIndexOf("PK\x05\x06"u8)) >= 0; tail = tail[..at])
+        {
+            // Ein leeres Verzeichnis könnte Zufall sein und enthält ohnehin nichts
+            if (content.Length - from - at >= EndBytes && BinaryPrimitives.ReadUInt32LittleEndian(content.Take(from + at + 12, 4)) != 0 && IsEnd(content, from + at)) return true;
+        }
+        return false;
+    }
+
+    private static bool IsEnd(FileContent content, long end)
+    {
         var record = content.Take(end, EndBytes);
         long size = BinaryPrimitives.ReadUInt32LittleEndian(record.AsSpan(12));
         if (size == uint.MaxValue) return true;
@@ -113,10 +138,10 @@ internal static class ZipDirectory
             if (entry.Offset < expected) return Fail(FindingIds.ArchiveOverlap, entry: entry.Shown);
             if (entry.Offset > expected) return Fail(i == 0 ? FindingIds.ArchivePrefix : FindingIds.ArchiveGap, entry: entry.Shown);
             var next = i + 1 < central.Count ? central[i + 1].Offset : start;
-            var problem = ReadLocal(content, entry, next, out expected, out var data);
+            var problem = ReadLocal(content, entry, next, out expected, out var data, out var local);
             if (problem is not null) return Fail(problem, entry: entry.Shown);
-            var name = Name(entry);
-            if (name is null) return Fail(FindingIds.ArchiveNameInvalid, entry: entry.Shown);
+            var name = Name(entry, local, out problem);
+            if (name is null) return Fail(problem!, entry: entry.Shown);
             entries.Add(new ZipEntry(entry.Index, name, entry.Method, (entry.Flags & 0x2041) != 0, entry.IsLink, entry.Crc, entry.Packed, entry.Length, data));
         }
         if (expected != start) return Fail(FindingIds.ArchiveGap);
@@ -190,9 +215,10 @@ internal static class ZipDirectory
     }
 
     /// <summary>Vergleicht den Kopf vor den Daten mit dem Verzeichnis und liefert, wo der Eintrag wirklich endet.</summary>
-    private static string? ReadLocal(FileContent content, Central entry, long next, out long end, out long data)
+    private static string? ReadLocal(FileContent content, Central entry, long next, out long end, out long data, out byte[] extra)
     {
         end = data = 0;
+        extra = [];
         Span<byte> head = stackalloc byte[30];
         if (!content.TryRead(entry.Offset, head) || BinaryPrimitives.ReadUInt32LittleEndian(head) != LocalSignature) return FindingIds.ArchiveMismatch;
         var flags = BinaryPrimitives.ReadUInt16LittleEndian(head[6..]);
@@ -209,7 +235,9 @@ internal static class ZipDirectory
         long packed = BinaryPrimitives.ReadUInt32LittleEndian(head[18..]);
         long length = BinaryPrimitives.ReadUInt32LittleEndian(head[22..]);
         var crc = BinaryPrimitives.ReadUInt32LittleEndian(head[14..]);
-        var large = Extra(content.Take(entry.Offset + 30 + nameLength, extraLength), 0x0001);
+        extra = content.Take(entry.Offset + 30 + nameLength, extraLength);
+        if (HasTwice(extra) || HasTwice(entry.Extra)) return FindingIds.ArchiveMismatch;
+        var large = Extra(extra, 0x0001);
         var hasLarge = large.Length > 0;
         if (length == uint.MaxValue && !Next(ref large, ref length) || packed == uint.MaxValue && !Next(ref large, ref packed)) return FindingIds.ArchiveMismatch;
 
@@ -241,28 +269,71 @@ internal static class ZipDirectory
         return FindingIds.ArchiveMismatch;
     }
 
-    /// <summary>Name in Unicode. Ein zusätzlicher Unicode-Name (Info-ZIP) darf nur dort abweichen, wo der alte ihn nicht darstellen kann.</summary>
-    private static string? Name(Central entry)
+    /// <summary>
+    /// Name in Unicode. Ein zusätzlicher Unicode-Name (Info-ZIP) steht neben dem alten, und jedes Programm zeigt einen von beiden: Er darf nur dort abweichen, wo der alte ein Zeichen nicht
+    /// darstellen kann, und nie in der Endung.
+    /// </summary>
+    private static string? Name(Central entry, byte[] local, out string? problem)
     {
+        problem = FindingIds.ArchiveNameInvalid;
         string name;
+        var strict = new UTF8Encoding(false, true);
         try
         {
-            name = (entry.Flags & 0x0800) != 0 ? new UTF8Encoding(false, true).GetString(entry.Name) : Old(entry.Name);
+            name = (entry.Flags & 0x0800) != 0 ? strict.GetString(entry.Name) : Old(entry.Name);
         }
         catch (DecoderFallbackException)
         {
             return null;
         }
-        var unicode = Extra(entry.Extra, 0x7075);
-        if (unicode.Length <= 5 || unicode[0] != 1) return name;
+        var first = Extra(entry.Extra, 0x7075);
+        var second = Extra(local, 0x7075);
+        if (first.Length == 0 && second.Length == 0) return name;
+        problem = FindingIds.ArchiveMismatch;
+        if (first.Length > 0 && second.Length > 0 && !first.SequenceEqual(second)) return null;
+        var unicode = first.Length > 0 ? first : second;
+        // Mit falscher Prüfsumme gilt das Feld nicht, aber nicht jedes Programm rechnet nach
+        var sum = new Crc32();
+        sum.Append(entry.Name);
+        if (unicode.Length <= 5 || unicode[0] != 1 || BinaryPrimitives.ReadUInt32LittleEndian(unicode[1..]) != sum.Value) return null;
         try
         {
-            var better = new UTF8Encoding(false, true).GetString(unicode[5..]);
-            return entry.Name.All(b => b < 0x80) && better != name ? null : better;
+            var better = strict.GetString(unicode[5..]);
+            return better == name || IsSameName(entry.Name, better) ? better : null;
         }
         catch (DecoderFallbackException)
         {
             return null;
+        }
+    }
+
+    /// <summary>Beide Namen meinen dasselbe: Alles, was ASCII ist, steht in beiden gleich, und für jedes andere Zeichen steht im alten ein fremdes Byte oder ein Lückenbüßer.</summary>
+    private static bool IsSameName(byte[] old, string better)
+    {
+        var dot = Array.LastIndexOf(old, (byte)'.');
+        var extension = dot < 0 ? [] : old.AsSpan(dot);
+        // Eine Endung mit fremden Zeichen sieht in jedem Programm anders aus
+        if (extension.ContainsAnyInRange((byte)0x80, (byte)0xFF) || !better.EndsWith(Encoding.ASCII.GetString(extension), StringComparison.Ordinal)) return false;
+        if (better.LastIndexOf('.') != (dot < 0 ? -1 : better.Length - extension.Length)) return false;
+        // In Ostasien besteht ein Zeichen oft aus zwei Byte, und das zweite kann ein ASCII-Zeichen sein. Dann muss der alte Name in einer dieser Kodierungen genau der neue sein
+        if (DoubleByte.Any(e => IsText(e, old, better))) return true;
+        if (old.Length != better.Length) return old.Where(b => b < 0x80).Select(b => (char)b).SequenceEqual(better.Where(c => c < 0x80));
+        for (var i = 0; i < old.Length; i++)
+        {
+            if (better[i] < 0x80 ? old[i] != better[i] : old[i] is < 0x80 and not ((byte)'_' or (byte)'?')) return false;
+        }
+        return true;
+    }
+
+    private static bool IsText(Encoding encoding, byte[] bytes, string text)
+    {
+        try
+        {
+            return encoding.GetString(bytes) == text;
+        }
+        catch (DecoderFallbackException)
+        {
+            return false;
         }
     }
 
@@ -277,6 +348,22 @@ internal static class ZipDirectory
         {
             return Dos.GetString(name);
         }
+    }
+
+    /// <summary>Lange Größen oder der Unicode-Name stehen doppelt da; welche Angabe gilt, entscheidet das Programm.</summary>
+    private static bool HasTwice(ReadOnlySpan<byte> extra)
+    {
+        var (sizes, names) = (0, 0);
+        while (extra.Length >= 4)
+        {
+            var id = BinaryPrimitives.ReadUInt16LittleEndian(extra);
+            var size = BinaryPrimitives.ReadUInt16LittleEndian(extra[2..]);
+            if (id == 0x0001) sizes++;
+            if (id == 0x7075) names++;
+            if (size > extra.Length - 4) break;
+            extra = extra[(4 + size)..];
+        }
+        return sizes > 1 || names > 1;
     }
 
     private static ReadOnlySpan<byte> Extra(ReadOnlySpan<byte> extra, ushort id)
