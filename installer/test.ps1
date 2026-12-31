@@ -94,7 +94,9 @@ function Assert-Account([string] $path) {
     $rights = (Get-Acl $path).Access | Where-Object { $_.IdentityReference.Value -eq "NT SERVICE\$service" }
     Assert $rights "Der Dienst kommt an $path"
 }
-Assert (-not (Test-NetConnection 127.0.0.1 -Port 9341 -InformationLevel Quiet -WarningAction SilentlyContinue)) 'Ohne Zertifikat ist die Büroseite zu'
+# Der Anschluss ist von Anfang an offen, damit ein ausgestelltes Zertifikat ohne Neustart gilt. Bis dahin legt er gleich wieder auf.
+$answered = try { $null = Invoke-WebRequest 'https://127.0.0.1:9341/' -SkipCertificateCheck -SkipHttpErrorCheck -TimeoutSec 5; $true } catch { $false }
+Assert (-not $answered) 'Ohne Zertifikat ist die Büroseite zu'
 Invoke-Program 'certificate', 'access', '--name', 'transfer.example.com'
 Invoke-Program 'backup'
 Assert-Account (Join-Path $data 'backup')
