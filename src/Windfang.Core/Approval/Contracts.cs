@@ -213,6 +213,12 @@ public interface IReleaseGate
     /// keinen zweiten Weg, auch nicht für Administratoren.
     /// </summary>
     Task<ReleaseResult> CheckAsync(DbSession session, IAccess access, string shipmentId);
+
+    /// <summary>
+    /// Inhalt, Urteile und Freigabe stimmen noch, nach derselben Regel wie bei <see cref="CheckAsync"/>. Für einen Abruf, der schon läuft: Frist und Stand der Signaturen zählen hier nicht, Zustand
+    /// und Recht prüft der Aufrufer. Zum Herausgeben genügt das nie, dafür braucht es den Schein.
+    /// </summary>
+    Task<bool> IsReleasedAsync(DbSession session, string shipmentId);
 }
 
 /// <summary>Fehler des Moduls <c>approval</c> (5500–5999).</summary>

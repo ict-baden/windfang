@@ -22,12 +22,14 @@ internal sealed class ReleaseGate(ApprovalPeers peers, Clock clock) : IReleaseGa
         if (c.Shipment.State is not (ShipmentState.Available or ShipmentState.Collected)) return ReleaseResult.Refused(ReleaseRefusal.NotAvailable);
         var now = clock.Now;
         if (c.Shipment.ExpiresAt <= now || c.Shipment.EraseAt <= now || (c.Shipment.State == ShipmentState.Available && c.Shipment.ExpiresAt is null)) return ReleaseResult.Refused(ReleaseRefusal.Expired);
-        if (!c.IsIntact || !c.IsJudged || c.ValidApproval is null) return ReleaseResult.Refused(ReleaseRefusal.NotApproved);
+        if (!c.IsReleased) return ReleaseResult.Refused(ReleaseRefusal.NotApproved);
         if (!await peers.Inspections.IsCurrentAsync(session, shipmentId)) return ReleaseResult.Refused(ReleaseRefusal.Outdated);
 
         return ReleaseResult.Released(new ReleaseTicket(c.Shipment.Id, c.Shipment.Number, c.Shipment.ManifestSha256!, access.Actor, access.Side.Value,
             [.. c.Files.OrderBy(f => f.Position).Select(f => new ReleasedFile(f.Id, f.Position, f.BlobId, f.Name, f.Size, f.Sha256!))], now));
     }
+
+    public async Task<bool> IsReleasedAsync(DbSession session, string shipmentId) => await ApprovalCase.LoadAsync(session, peers, shipmentId) is { IsReleased: true };
 }
 
 /// <summary>

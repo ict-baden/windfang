@@ -137,6 +137,7 @@ internal sealed class RouteRightsService(Db db, RightsGuard guard, IAuditLog aud
                 var own = ((Access)access).Rights.Routes.GetValueOrDefault(routeId)?.Rights;
                 var missing = added.Where(r => own?.Contains(r) != true).Select(r => "route." + EnumText.Of(r)).ToList();
                 if (missing.Count > 0) throw SecurityErrors.CannotGrant.ForField("roles", null, ("permissions", missing));
+                if (added.Count > 0) await RightsGuard.RequireCoversSidesOfAsync(tx, access, await RoleService.MemberRefsAsync(tx, role.RoleId!), "roles");
             }
             foreach (var right in added) await tx.ExecuteAsync("INSERT INTO route_rights (route_id, role_id, granted) VALUES (@routeId, @RoleId, @right)", new { routeId, role.RoleId, right = EnumText.Of(right) });
             foreach (var right in removed) await tx.ExecuteAsync("DELETE FROM route_rights WHERE route_id = @routeId AND role_id = @RoleId AND granted = @right", new { routeId, role.RoleId, right = EnumText.Of(right) });

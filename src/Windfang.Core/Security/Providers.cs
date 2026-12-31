@@ -399,11 +399,13 @@ internal sealed class ProviderService(
         await db.WriteAsync(async tx =>
         {
             await guard.BeginAsync(tx);
-            await LoadAsync(tx, id, null);
+            var provider = await LoadAsync(tx, id, null);
             if (await tx.ScalarAsync<long>("SELECT COUNT(*) FROM security_groups WHERE source = @id AND external_id = @externalId", new { id, externalId }) > 0) throw CommonErrors.NameTaken.ForField("externalId", "security.groupLinked");
             if (await tx.ScalarAsync<long>("SELECT COUNT(*) FROM security_groups WHERE name_key = @key", new { key = NameKey.Of(name) }) > 0) throw CommonErrors.NameTaken.ForField("name");
             var roles = await AccountStore.ExistingAsync(tx, "security_roles", input.RoleIds, "roleIds");
             await RightsGuard.RequireCoversRolesAsync(tx, access, roles, "roleIds");
+            // Die Mitglieder bestimmt der Anbieter: Die Rollen wirken überall, wo man sich mit ihm anmeldet.
+            await RightsGuard.RequireCoversAsync(tx, access, [], [], Security.Sides.Read(provider.Sides));
             await tx.ExecuteAsync(
                 """
                 INSERT INTO security_groups (id, name, name_key, source, external_id, status, created_at, created_by, updated_at, updated_by, version)
@@ -742,7 +744,7 @@ internal sealed class ProviderService(
 
     /// <summary>
     /// Wer einen Anbieter ändert, kann bestimmen, wer als wer gilt. Deshalb darf das nur, wer selbst alles darf, was Konten und Gruppen dieses
-    /// Anbieters dürfen, auch durch Vertretungen.
+    /// Anbieters dürfen, auch durch Vertretungen, und selbst auf dessen Seiten darf; ob er gerade eingeschaltet ist, zählt nicht.
     /// </summary>
     private async Task RequireCoversAsync(DbTx tx, IAccess access, ProviderRow row)
     {
@@ -755,7 +757,7 @@ internal sealed class ProviderService(
                OR (m.member_kind = 'group' AND m.member_id IN (SELECT gm.group_id FROM security_group_members gm JOIN security_users u ON u.id = gm.user_id WHERE u.source = @Id))
             """, new { row.Id });
         var users = await tx.QueryAsync<string>("SELECT id FROM security_users WHERE source = @Id", new { row.Id });
-        await RightsGuard.RequireCoversAsync(tx, access, [.. roles.Union(WindfangJson.ReadList(row.RoleIds))], users);
+        await RightsGuard.RequireCoversAsync(tx, access, [.. roles.Union(WindfangJson.ReadList(row.RoleIds))], users, Security.Sides.Read(row.Sides));
     }
 
     private async Task EndSessionsAsync(DbTx tx, string id, IReadOnlyList<Side> remaining)

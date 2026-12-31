@@ -69,7 +69,7 @@ A test compares this table with the code. New codes are declared next to the mod
 | WFG-1021 | 409 | `security.setupDone` | The server is already set up. |
 | WFG-1030 | 409 | `security.lastAdministrator` | The change would leave the server without an active administrator with a local account. Accounts of sign-in providers do not count. |
 | WFG-1031 | 409 | `security.notYourself` | Nobody may lock, disable or delete their own account, or set its password without knowing the present one. |
-| WFG-1032 | 403 | `security.cannotGrant` | Nobody can grant or take away more rights than they have themselves. |
+| WFG-1032 | 403 | `security.cannotGrant` | Nobody can grant or take away more rights than they have themselves, or manage accounts on a side they may not use themselves. |
 | WFG-1033 | 409 | `security.roleBuiltIn` | Built-in roles can be changed but not deleted. |
 | WFG-1034 | 409 | `security.administratorFixed` | The rights and the state of the administrator role are fixed. |
 | WFG-1035 | 409 | `security.externalAccount` | The account comes from an external directory, which manages this property. |

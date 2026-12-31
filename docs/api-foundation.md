@@ -178,7 +178,7 @@ These permissions count only in the administration. Rights on routes are given p
 - `GET /users/{id}/sessions`, `DELETE /users/{id}/sessions` (→ `{ "ended": n }`) – `users.sessions`; ending them needs at least the rights of that user (403 `security.cannotGrant`).
 - `GET /users/report?format=json|csv|xlsx` – all users with roles and their origin: `{ "items": [ { "user": {id,name,kind}, "userName", "source", "status", "lastLoginAt", "roles": [ { "id", "name", "status", "direct", "viaGroups": [] } ] } ] }`; `csv` as attachment (`&language=de`).
 
-Errors: 409 `security.lastAdministrator` (WFG-1030), 409 `security.notYourself` (WFG-1031, lock or delete oneself or reset the own password), 403 `security.cannotGrant` (WFG-1032, `args.permissions`: assign a role that has rights the caller lacks, or change an account that has more rights than the caller).
+Errors: 409 `security.lastAdministrator` (WFG-1030), 409 `security.notYourself` (WFG-1031, lock or delete oneself or reset the own password), 403 `security.cannotGrant` (WFG-1032, `args.permissions`: assign a role that has rights the caller lacks, or change an account that has more rights than the caller or is valid on a side the caller may not use, shown as `side.office`, `side.plant` or `side.management`).
 
 ### Picker
 

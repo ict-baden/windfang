@@ -55,6 +55,8 @@ Six roles are supplied. The rights on a route are a suggestion; nobody has any u
 
 Everything else belongs to administrators until you create a role for it under **Users → Roles**, for example a role for backups with *Backups* (`operations.backup`) and *See server information* (`operations.system`), or one for whoever looks after routes and scanners with *Manage routes* (`routes.manage`) and *Manage scanners* (`scanners.manage`). Nobody can give away permissions he does not have himself.
 
+**Whoever manages accounts without being an administrator** can only change accounts that may do no more than they may themselves. That includes the sides: to look after people of the plant, their own account has to be valid on the plant side too.
+
 ## Active Directory
 
 You need

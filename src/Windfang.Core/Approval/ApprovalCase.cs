@@ -48,11 +48,11 @@ internal sealed record ApprovalCase(ShipmentInfo Shipment, RouteInfo Route, IRea
     public bool IsUnremarkable => Files.Count > 0 && Files.All(f => f.Verdict == Verdict.Allowed && LastRun(f.Id) is { State: InspectionState.Done, Verdict: Verdict.Allowed });
 
     /// <summary>
-    /// Für genau diesen Inhalt hat jemand diese Datei weitergegeben. Die Ausnahme gehört zu dem Lauf, dessen Befund dabei galt. Ein späterer Lauf mit demselben Befund ändert daran nichts, sonst
-    /// hielte jede neue Signatur wieder an, worüber längst entschieden ist; jeder andere Befund braucht eine neue Entscheidung.
+    /// Für genau diesen Inhalt hat jemand diese Datei weitergegeben. Die Ausnahme gehört zu dem Lauf, dessen Befund dabei galt. Ein späterer Lauf, der nichts Neues über die Datei sagt, ändert
+    /// daran nichts, sonst hielte jede neue Signatur wieder an, worüber längst entschieden ist; alles andere braucht eine neue Entscheidung.
     /// </summary>
     public bool IsExcepted(string fileId) => JudgedRun(fileId) is { } now && Decisions.Any(d => d.Kind == DecisionKind.Exception && d.ManifestSha256 == Shipment.ManifestSha256 && IsByAnother(d)
-        && d.Covers.Any(c => c.FileId == fileId && Runs.FirstOrDefault(r => r.Id == c.RunId && r.FileId == fileId) is { } then && (then.Id == now.Id || Finding(then) == Finding(now))));
+        && d.Covers.Any(c => c.FileId == fileId && Runs.FirstOrDefault(r => r.Id == c.RunId && r.FileId == fileId) is { } then && (then.Id == now.Id || SaysNothingNew(then, now))));
 
     /// <summary>Letzter Lauf der Prüfung an einer Datei.</summary>
     public InspectionInfo? LastRun(string fileId) => Runs.Where(r => r.FileId == fileId).MaxBy(r => r.Run);
@@ -60,11 +60,17 @@ internal sealed record ApprovalCase(ShipmentInfo Shipment, RouteInfo Route, IRea
     /// <summary>Der Lauf, aus dem das Urteil an der Datei stammt: der letzte mit einem Ergebnis. Offene und technisch gescheiterte ändern es nicht.</summary>
     public InspectionInfo? JudgedRun(string fileId) => Runs.Where(r => r.FileId == fileId && r.State == InspectionState.Done).MaxBy(r => r.Run);
 
-    /// <summary>Alles, was ein Lauf über die Datei sagt, zum Vergleichen; nicht, wann und mit welchem Stand der Signaturen.</summary>
-    private static string Finding(InspectionInfo run) => WindfangJson.Write(new
-    {
-        run.Verdict, run.Report?.TypeId, run.Report?.Complete, run.Report?.Findings, scans = run.Scans.OrderBy(s => s.ScannerId, StringComparer.Ordinal).Select(s => new { s.ScannerId, s.Outcome, s.Threat, s.Reason }),
-    });
+    /// <summary>Derselbe Befund der Prüfung, und kein Scanner beanstandet etwas, das er nicht schon damals beanstandet hat. Wann und mit welchem Stand der Signaturen, ist gleich.</summary>
+    private static bool SaysNothingNew(InspectionInfo then, InspectionInfo now) => Finding(then) == Finding(now) && !Objections(now).Except(Objections(then)).Any();
+
+    private static string Finding(InspectionInfo run) => WindfangJson.Write(new { run.Verdict, run.Report?.TypeId, run.Report?.Complete, run.Report?.Findings });
+
+    /// <summary>
+    /// Was Scanner an der Datei beanstanden. Fällt einer nur gerade aus, sagt das nichts über sie: Bei einem vorgeschriebenen hätte der Lauf kein Ergebnis, und auf einen anderen kommt es für das
+    /// Urteil nicht an. Dass er ausfällt oder zurückkommt, hält deshalb nichts an.
+    /// </summary>
+    private static IEnumerable<(string Scanner, ScanOutcome Outcome, string? Threat, string? Reason)> Objections(InspectionInfo run) =>
+        run.Scans.Where(s => s.Outcome != ScanOutcome.Clean && !(s.Outcome == ScanOutcome.Unchecked && ScannerTexts.IsTransient(s.Reason))).Select(s => (s.ScannerId, s.Outcome, s.Threat, s.Reason));
 
     /// <summary>
     /// Die Freigabe, die gerade gilt: die letzte Entscheidung über genau diesen Inhalt. Vom Server selbst zählt sie nur, solange alles unauffällig ist; von einem Menschen nur, wenn er nicht
@@ -73,6 +79,9 @@ internal sealed record ApprovalCase(ShipmentInfo Shipment, RouteInfo Route, IRea
     public DecisionInfo? ValidApproval =>
         Decisions.LastOrDefault(d => d.Kind is DecisionKind.Approved or DecisionKind.Declined or DecisionKind.Emergency) is { Kind: DecisionKind.Approved or DecisionKind.Emergency } last && last.ManifestSha256 == Shipment.ManifestSha256
         && (last.Person.Kind == ActorKind.System ? last.Kind == DecisionKind.Approved && Files.All(f => f.Verdict == Verdict.Allowed) : IsByAnother(last)) ? last : null;
+
+    /// <summary>Der Inhalt darf hinaus: unverändert, jede Datei beurteilt und freigegeben. Neue und laufende Abrufe hängen an derselben Regel; Zustand, Frist und Signaturen prüft der Aufrufer.</summary>
+    public bool IsReleased => IsIntact && IsJudged && ValidApproval is not null;
 
     /// <summary>Letzte Notfreigabe.</summary>
     public DecisionInfo? LastEmergency => Decisions.LastOrDefault(d => d.Kind == DecisionKind.Emergency);

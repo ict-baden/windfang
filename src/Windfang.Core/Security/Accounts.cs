@@ -110,6 +110,24 @@ internal sealed class AccountStore(PasswordHasher hasher, PasswordRules rules, C
     public static async Task<IReadOnlyList<Side>> SidesAsync(DbSession session, string userId) =>
         Security.Sides.Read(await session.ScalarAsync<string>($"SELECT {SidesColumn} FROM security_users u WHERE u.id = @userId", new { userId }));
 
+    /// <summary>
+    /// Alle Seiten eines Kontos oder der Mitglieder einer Gruppe, auch wenn das Konto gesperrt oder sein Anmeldedienst ausgeschaltet ist: Sie könnten jederzeit wieder gelten. Zu einer Gruppe eines
+    /// Anmeldedienstes gehören dessen Seiten, auch ohne Mitglieder.
+    /// </summary>
+    public static async Task<IReadOnlyList<Side>> AllSidesAsync(DbSession session, PrincipalKind kind, string id)
+    {
+        if (kind == PrincipalKind.ApiClient) return await session.ScalarAsync<string>("SELECT side FROM security_api_clients WHERE id = @id", new { id }) is { } side ? [EnumText.Parse<Side>(side)] : [];
+        var columns = await session.QueryAsync<string>(
+            """
+            SELECT u.sides FROM security_users u WHERE u.source = 'local'
+                AND ((@kind = 'user' AND u.id = @id) OR (@kind = 'group' AND u.id IN (SELECT user_id FROM security_group_members WHERE group_id = @id)))
+            UNION SELECT p.sides FROM security_providers p WHERE p.id IN (SELECT u.source FROM security_users u
+                WHERE (@kind = 'user' AND u.id = @id) OR (@kind = 'group' AND u.id IN (SELECT user_id FROM security_group_members WHERE group_id = @id)))
+            UNION SELECT p.sides FROM security_providers p JOIN security_groups g ON g.source = p.id WHERE @kind = 'group' AND g.id = @id
+            """, new { kind = EnumText.Of(kind), id });
+        return [.. columns.SelectMany(c => Security.Sides.Read(c)).Distinct().Order()];
+    }
+
     public static Task<UserRow?> FindAsync(DbSession session, string id) => session.FirstAsync<UserRow>("SELECT * FROM security_users WHERE id = @id", new { id });
 
     public static Task<UserRow?> FindByNameAsync(DbSession session, string userName) =>

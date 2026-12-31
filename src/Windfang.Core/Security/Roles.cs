@@ -172,7 +172,7 @@ internal sealed class RoleService(Db db, RightsGuard guard, IAuditLog audit, IEv
             var changes = new AuditChanges().Add("name", null, role.Name).Add("status", null, role.Status);
             await RightsAsync(tx, role, input, changes);
             await RightsGuard.RequireCoversRolesAsync(tx, access, [role.Id]);
-            await MembersAsync(tx, role, input, changes);
+            await RightsGuard.RequireCoversSidesOfAsync(tx, access, await MembersAsync(tx, role, input, changes), "members");
             await RecordAsync(tx, access, "role.created", role, changes, "created");
             return await DetailAsync(tx, role.Id);
         }, ct);
@@ -308,7 +308,10 @@ internal sealed class RoleService(Db db, RightsGuard guard, IAuditLog audit, IEv
             """, new { role.Id, role.Name, nameKey = NameKey.Of(role.Name), role.Description, role.NameCustomized, role.DescriptionCustomized, role.Status, old.Version });
         await RightsAsync(tx, role, input, changes);
         await RightsGuard.RequireCoversRolesAsync(tx, access, [id]);
-        await MembersAsync(tx, role, input, changes);
+        var added = await MembersAsync(tx, role, input, changes);
+        // Eine wieder eingeschaltete Rolle bekommen alle ihre Mitglieder neu.
+        var revived = old.Status != "active" && role.Status == "active";
+        await RightsGuard.RequireCoversSidesOfAsync(tx, access, revived ? await MemberRefsAsync(tx, id) : added, revived ? null : "members");
         if (!changes.Any) return await DetailAsync(tx, id);
         await tx.ExecuteOneAsync("UPDATE security_roles SET updated_at = @now, updated_by = @by, version = version + 1 WHERE id = @id", new { id, now = clock.UnixMs, by = access.Actor.ToRef().ToColumn() });
         await RightsGuard.EnsureAdministratorAsync(tx);
@@ -328,12 +331,14 @@ internal sealed class RoleService(Db db, RightsGuard guard, IAuditLog audit, IEv
         }
     }
 
-    private static async Task<IReadOnlyList<MemberRef>> MemberRefsAsync(DbSession session, string id) =>
+    /// <summary>Wer diese Rolle unmittelbar hat.</summary>
+    internal static async Task<IReadOnlyList<MemberRef>> MemberRefsAsync(DbSession session, string id) =>
         [.. (await session.QueryAsync<MemberRow>("SELECT member_kind, member_id FROM security_role_members WHERE role_id = @id", new { id })).Select(m => new MemberRef(EnumText.Parse<PrincipalKind>(m.MemberKind), m.MemberId))];
 
-    private static async Task MembersAsync(DbTx tx, Row role, RoleInput input, AuditChanges changes)
+    /// <summary>Ersetzt die Mitglieder und liefert die neuen.</summary>
+    private static async Task<IReadOnlyList<MemberRef>> MembersAsync(DbTx tx, Row role, RoleInput input, AuditChanges changes)
     {
-        if (!input.Members.HasValue) return;
+        if (!input.Members.HasValue) return [];
         var wanted = (input.Members.Value ?? []).Distinct().ToList();
         var known = (await MembersOfAsync(tx, "id {IN ids}", new { ids = JsonList.Of(wanted.Select(m => m.Id ?? "")) })).ToDictionary(m => new MemberRef(m.Kind, m.Id));
         var missing = wanted.Where(m => !known.ContainsKey(m)).Select(m => m.Id).ToList();
@@ -341,11 +346,12 @@ internal sealed class RoleService(Db db, RightsGuard guard, IAuditLog audit, IEv
         var current = await MemberRefsAsync(tx, role.Id);
         var added = wanted.Except(current).ToList();
         var removed = current.Except(wanted).ToList();
-        if (added.Count + removed.Count == 0) return;
+        if (added.Count + removed.Count == 0) return [];
         var gone = (await MembersOfAsync(tx, "id {IN ids}", new { ids = JsonList.Of(removed.Select(m => m.Id)) })).ToDictionary(m => new MemberRef(m.Kind, m.Id));
         foreach (var m in added) await tx.ExecuteAsync("INSERT INTO security_role_members (role_id, member_kind, member_id) VALUES (@Id, @kind, @member)", new { role.Id, kind = EnumText.Of(m.Kind), member = m.Id });
         foreach (var m in removed) await tx.ExecuteAsync("DELETE FROM security_role_members WHERE role_id = @Id AND member_kind = @kind AND member_id = @member", new { role.Id, kind = EnumText.Of(m.Kind), member = m.Id });
         changes.Add("members", removed.Select(m => gone.GetValueOrDefault(m)?.Name ?? m.Id).Order(), added.Select(m => known[m].Name).Order());
+        return added;
     }
 
     /// <summary>Benutzer, Gruppen und API-Zugänge nach einer Bedingung an <c>id</c>.</summary>

@@ -120,8 +120,19 @@ public sealed class DecisionRulesTests
         Assert.False(With(Frank, "f", "i", Later("type.unknown")).IsJudged);
         Assert.True(With(Frank, "f", "i", Later("archive.encrypted")).IsJudged);
         Assert.True(With(Frank, "f", "i", Later("type.unknown", InspectionState.Queued)).IsJudged); // noch kein Ergebnis
-        Assert.False(With(Frank, "f", "i", Later("archive.encrypted") with { Scans = [new ScanInfo("s", "Scanner", ScanOutcome.Unchecked, null, "too-large", null, null)] }).IsJudged);
 
+        // Was ein Scanner Neues über die Datei sagt, zählt; dass einer gerade ausfällt, zurückkommt oder nichts mehr beanstandet, nicht.
+        ScanInfo[] none = [], clean = [Scan(ScanOutcome.Clean)], away = [Scan(ScanOutcome.Unchecked, "unreachable")], large = [Scan(ScanOutcome.Unchecked, "too-large")], locked = [Scan(ScanOutcome.Unchecked, "encrypted")], silent = [Scan(ScanOutcome.Unchecked)];
+        foreach (var then in new[] { none, clean, away, large })
+        {
+            foreach (var now in new[] { none, clean, away, large, locked, silent })
+            {
+                var again = c with { Runs = [run with { Scans = then }, Later("archive.encrypted") with { Scans = now }], Decisions = [Decision(DecisionKind.Exception, Frank, c) with { Covers = [new CoveredFile("f", "i")] }] };
+                Assert.Equal(now == none || now == clean || now == away || now == then, again.IsJudged);
+            }
+        }
+
+        static ScanInfo Scan(ScanOutcome outcome, string? reason = null) => new("s", "Scanner", outcome, null, reason is null ? null : "scanners.reason." + reason, null, null);
         static InspectionReport Report(string finding) => new(Verdict.Unchecked, "zip", [new Finding(finding, Verdict.Unchecked, "", new Dictionary<string, string>())], true, "1");
     }
 

@@ -168,6 +168,118 @@ public sealed class WholeFlowTests
         }
     }
 
+    /// <summary>Ein Scanner, der nicht vorgeschrieben ist, hält nichts an, worüber schon entschieden ist, weder wenn er ausfällt noch wenn er zurückkommt, gleich wie es bei der Entscheidung war.</summary>
+    [DbTheory]
+    public async Task An_optional_scanner_that_comes_and_goes_holds_nothing_again(DatabaseKind kind)
+    {
+        foreach (var start in new[] { ClamdMood.Careful, ClamdMood.Off })
+        {
+            var inspector = new FakeInspector { Findings = _ => [new Finding("archive.encrypted", Verdict.Unchecked, "", new Dictionary<string, string>())] };
+            await using var s = await InspectionServer.StartWholeAsync(kind, new RouteInput { AllowUnchecked = true }, inspector);
+            await using var second = new ClamdReplica(() => s.Server.Time.GetUtcNow()) { Mood = start };
+            var optional = (await s.Server.Get<ScannerService>().CreateAsync(s.Server.System, new ScannerInput
+            {
+                Name = "Zweiter", Kind = ScannerKind.ClamAv, Required = false, Settings = new ScannerConfig { TimeoutSeconds = 60, Address = second.Address, MaxMegabytes = 1 },
+            })).Id;
+            if (start == ClamdMood.Careful) await InspectionServer.WaitAsync(async () => (await s.Server.Db.ReadAsync(r => s.Server.Get<IInspections>().ScannersAsync(r))).Single(x => x.Id == optional).Ready, () => "Der zweite Scanner wurde nicht bereit.");
+            var flow = await ReadyShipmentAsync(s, "a.csv");
+            Assert.Equal(Expected(start), await OutcomeAsync());
+
+            foreach (var mood in new[] { ClamdMood.Off, ClamdMood.Careful, ClamdMood.Off, ClamdMood.Careful })
+            {
+                second.Mood = mood;
+                // Bis er selbst wieder als bereit gilt, können einige Läufe vergehen; auch die halten nichts an.
+                await InspectionServer.WaitAsync(async () =>
+                {
+                    await flow.RenewAsync();
+                    Assert.Equal(ShipmentState.Available, (await flow.NowAsync()).State);
+                    Assert.NotNull((await flow.CheckAsync()).Ticket);
+                    return await OutcomeAsync() == Expected(mood);
+                }, () => $"Der zweite Scanner antwortet nicht mit {Expected(mood)}.");
+            }
+
+            // Findet er etwas, zählt das wie bei jedem anderen.
+            second.Marks = ["Zucker"];
+            await flow.RenewAsync();
+            Assert.Equal(ShipmentState.Rejected, (await flow.NowAsync()).State);
+
+            async Task<ScanOutcome> OutcomeAsync() => (await s.RunsAsync(flow.Id)).MaxBy(r => r.Run)!.Scans.Single(x => x.ScannerId == optional).Outcome;
+        }
+
+        static ScanOutcome Expected(ClamdMood mood) => mood == ClamdMood.Off ? ScanOutcome.Unchecked : ScanOutcome.Clean;
+    }
+
+    /// <summary>Bei Abgeholtem bleibt der Zustand nach einem neuen Befund stehen. Ein laufender Abruf endet trotzdem, sobald die Freigabestelle keinen neuen mehr zuließe.</summary>
+    [DbTheory]
+    public async Task A_running_second_download_ends_with_the_release(DatabaseKind kind)
+    {
+        foreach (var (finding, verdict) in new[] { ("archive.encrypted", Verdict.Unchecked), ("type.notAllowed", Verdict.Blocked) })
+        {
+            var inspector = new FakeInspector();
+            await using var s = await InspectionServer.StartWholeAsync(kind, new RouteInput(), inspector);
+            var pickups = s.Server.Get<PickupService>();
+            var flow = await ReadyShipmentAsync(s, "a.csv", "rezept.csv");
+            foreach (var position in new[] { 1, 2 }) await using (var first = await pickups.OpenAsync(flow.Collector, flow.Id, position)) await SendAsync(first);
+            Assert.Equal(ShipmentState.Collected, (await flow.NowAsync()).State);
+
+            await using var again = await pickups.OpenAsync(flow.Collector, flow.Id, 1);
+            await again.BeginAsync(0, default);
+            await flow.RenewAsync(); // derselbe Befund mit neuen Signaturen bricht nichts ab
+            await pickups.RequireOngoingAsync(again.PickupId);
+            inspector.Findings = name => name == "a.csv" ? [new Finding(finding, verdict, "", new Dictionary<string, string>())] : [];
+            await flow.RenewAsync();
+            Assert.Equal(ShipmentState.Collected, (await flow.NowAsync()).State);
+            Assert.Null((await flow.CheckAsync()).Ticket);
+            using var target = new MemoryStream();
+            await again.SendAsync(0, again.File.Size, target, default).Throws(ApprovalErrors.NotReleased);
+            Assert.Equal(0, target.Length);
+        }
+
+        static async Task SendAsync(PickupService.Delivery delivery)
+        {
+            await delivery.BeginAsync(0, default);
+            await delivery.SendAsync(0, delivery.File.Size, Stream.Null, default);
+        }
+    }
+
+    /// <summary>Eine freigegebene Sendung, die bereitliegt; was sich nicht prüfen ließ, ist mit einer Ausnahme weitergegeben.</summary>
+    private static async Task<ReadyShipment> ReadyShipmentAsync(InspectionServer s, params string[] names)
+    {
+        var server = s.Server;
+        var (shipments, approvals) = (server.Get<ShipmentService>(), server.Get<ApprovalService>());
+        var (sender, ivo, frank, paul) = (await PersonAsync(BuiltInRoles.Sender, Side.Office), await PersonAsync(BuiltInRoles.Inspector, Side.Plant), await PersonAsync(BuiltInRoles.Approver, Side.Plant), await PersonAsync(BuiltInRoles.Collector, Side.Plant));
+        var draft = await shipments.CreateAsync(sender, new ShipmentDraft { RouteId = s.Route.Id, Subject = "Rezept 12", Purpose = "Neue Sorte" });
+        foreach (var name in names)
+        {
+            var content = Encoding.UTF8.GetBytes("Menge;Zutat\n5;Zucker;" + name);
+            var file = await shipments.AddFileAsync(sender, draft.Id, new ShipmentFileInput(name, content.Length));
+            await shipments.AppendAsync(sender, draft.Id, file.Position, 0, content, VaultTests.Sha(content));
+        }
+        var ready = new ReadyShipment(s, (await shipments.SubmitAsync(sender, draft.Id)).Id, names.Length, paul);
+        ShipmentInfo now = null!;
+        await InspectionServer.WaitAsync(async () => (now = await ready.NowAsync()).State is ShipmentState.Held or ShipmentState.AwaitingApproval, () => $"Die Sendung ist {now.State}.");
+        if (now.State == ShipmentState.Held) now = await approvals.ExceptAsync(ivo, ready.Id, new DecisionInput(now.Version, "Ist bekannt"));
+        await approvals.ApproveAsync(frank, ready.Id, new DecisionInput(now.Version));
+        return ready;
+
+        async Task<IAccess> PersonAsync(string role, Side side) => (await server.Get<IAccessFactory>().ForUserAsync((await server.CreatePersonAsync(role, [side], await server.BuiltInRoleAsync(role))).Id, side))!;
+    }
+
+    private sealed record ReadyShipment(InspectionServer Inspection, string Id, int Files, IAccess Collector)
+    {
+        public async Task<ShipmentInfo> NowAsync() => (await Inspection.Server.Db.ReadAsync(r => Inspection.Server.Get<ShipmentService>().GetAsync(r, Id)))!;
+
+        public Task<ReleaseResult> CheckAsync() => Inspection.Server.Db.ReadAsync(r => Inspection.Server.Get<IReleaseGate>().CheckAsync(r, Collector, Id));
+
+        /// <summary>Neue Signaturen; wartet, bis jede Datei einen weiteren abgeschlossenen Lauf hat.</summary>
+        public async Task RenewAsync()
+        {
+            var before = (await Inspection.RunsAsync(Id)).Count;
+            await Inspection.RenewSignaturesAsync();
+            await InspectionServer.WaitAsync(async () => await Inspection.RunsAsync(Id) is var runs && runs.Count >= before + Files && runs.All(r => r.State == InspectionState.Done), () => "Die Sendung wurde nicht erneut geprüft.");
+        }
+    }
+
     private sealed class Mail
     {
         public string Kind { get; set; } = "";

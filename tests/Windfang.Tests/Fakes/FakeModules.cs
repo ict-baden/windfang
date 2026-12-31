@@ -521,6 +521,9 @@ public sealed class FakeApprovals(IServiceProvider services, TimeProvider time) 
         await services.GetRequiredService<IShipmentFlow>().MoveAsync(tx, shipmentId, ShipmentState.AwaitingApproval, ShipmentState.Available, Actor.System());
     }
 
+    /// <summary>Hier gilt eine Freigabe, bis der Zustand etwas anderes sagt.</summary>
+    public Task<bool> IsReleasedAsync(DbSession session, string shipmentId) => Task.FromResult(true);
+
     /// <summary>Hier entscheidet nie jemand über nicht Prüfbares.</summary>
     public async Task<bool> IsExceptedAsync(DbSession session, string shipmentId) => (await services.GetRequiredService<IShipments>().FilesAsync(session, shipmentId)).All(f => f.Verdict != Verdict.Unchecked);
 

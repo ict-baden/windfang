@@ -125,14 +125,16 @@ internal sealed class PickupService(Db db, IServiceProvider services, IVault vau
     }, ct);
 
     /// <summary>
-    /// Die eine Stelle, die laufende Abrufe beendet, bei Dateien und Paketen: nach einem Fund, einem Halt oder dem Zurückziehen, und wenn der Abholer gesperrt ist oder an der Strecke nichts mehr
-    /// abholen darf. Nur das Ende der Bereitstellung bricht nichts ab, was schon begonnen hat.
+    /// Die eine Stelle, die laufende Abrufe beendet, bei Dateien und Paketen: nach einem Fund, einem Halt oder dem Zurückziehen, wenn die Freigabe den heutigen Befund nicht mehr deckt, und wenn der
+    /// Abholer gesperrt ist oder an der Strecke nichts mehr abholen darf. Bei Abgeholtem bleibt der Zustand nach einem neuen Befund stehen; deshalb genügt er allein nicht. Nur das Ende der
+    /// Bereitstellung und neue Signaturen brechen nichts ab, was schon begonnen hat.
     /// </summary>
     private async Task RequireOngoingAsync(DbSession session, string pickupId)
     {
         var pickup = await session.FirstAsync<PickupRow>("SELECT p.shipment_id, p.actor, s.route_id, s.state FROM pickups p JOIN shipments s ON s.id = p.shipment_id WHERE p.id = @pickupId", new { pickupId });
         if (pickup?.State is "available" or "collected" or "expired" && await services.GetRequiredService<IRoutes>().GetAsync(session, pickup.RouteId) is { } route
-            && await services.GetRequiredService<IAccessFactory>().ForAsync(session, PrincipalRef.FromColumn(pickup.Actor)!, route.To) is { } now && now.HasOnRoute(route.Id, RouteRight.Collect)) return;
+            && await services.GetRequiredService<IAccessFactory>().ForAsync(session, PrincipalRef.FromColumn(pickup.Actor)!, route.To) is { } now && now.HasOnRoute(route.Id, RouteRight.Collect)
+            && await services.GetRequiredService<IReleaseGate>().IsReleasedAsync(session, pickup.ShipmentId)) return;
         throw ApprovalErrors.NotReleased.With(("reason", "withdrawn"));
     }
 

@@ -183,7 +183,12 @@ internal static class ScannerTexts
     /// <summary>Es gibt keinen Pflicht-Scanner.</summary>
     public const string None = "scanners.reason.none";
 
-    public static string? Reason(string? id) => id is null ? null : "scanners.reason." + Tail(id);
+    private const string ReasonPrefix = "scanners.reason.";
+
+    public static string? Reason(string? id) => id is null ? null : ReasonPrefix + Tail(id);
+
+    /// <summary>Der Grund aus <see cref="Reason"/> sagt nur, dass der Scanner gerade nicht konnte, und nichts über die Datei. Ohne lesbaren Grund: nein.</summary>
+    public static bool IsTransient(string? reason) => reason?.StartsWith(ReasonPrefix, StringComparison.Ordinal) == true && ScannerReasons.IsTransient("scanner." + reason[ReasonPrefix.Length..]);
 
     public static string Warning(string id) => "scanners.warning." + Tail(id);
 

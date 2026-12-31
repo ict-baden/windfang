@@ -217,17 +217,17 @@ internal sealed class RightsGuard(IStamps stamps, IEventHub events)
         """, new { kind = EnumText.Of(kind), id });
 
     /// <summary>Der Handelnde hat selbst alles, was diese Rollen geben; sonst 403. Für den Eingriff in ein bestehendes Konto ist <see cref="RequireCoversAsync(DbTx, IAccess, PrincipalKind, string)"/> da.</summary>
-    public static Task RequireCoversRolesAsync(DbTx tx, IAccess access, IReadOnlyCollection<string> roleIds, string? field = null) => RequireCoversAsync(tx, access, roleIds, [], field);
+    public static Task RequireCoversRolesAsync(DbTx tx, IAccess access, IReadOnlyCollection<string> roleIds, string? field = null) => RequireCoversAsync(tx, access, roleIds, [], [], field);
 
     /// <summary>
-    /// Der Handelnde hat selbst alles, was diese Rollen und diese Konten geben, auch durch eine Vertretung; sonst 403. Die eine Stelle für jeden Eingriff, mit dem jemand ein Konto übernehmen
-    /// könnte: Kennwort, Anmeldename, E-Mail, Seiten, Rollen, Gruppen, Sitzungen, Schlüssel und Anmeldedienst.
+    /// Der Handelnde hat selbst alles, was diese Rollen und diese Konten geben, auch durch eine Vertretung, und darf selbst auf diese Seiten; sonst 403. Die eine Stelle für jeden Eingriff, mit
+    /// dem jemand ein Konto übernehmen könnte: Kennwort, Anmeldename, E-Mail, Seiten, Rollen, Gruppen, Sitzungen, Schlüssel und Anmeldedienst.
     /// </summary>
-    public static async Task RequireCoversAsync(DbTx tx, IAccess access, IReadOnlyCollection<string> roleIds, IReadOnlyCollection<string> userIds, string? field = null)
+    public static async Task RequireCoversAsync(DbTx tx, IAccess access, IReadOnlyCollection<string> roleIds, IReadOnlyCollection<string> userIds, IReadOnlyCollection<Side> sides, string? field = null)
     {
-        if (access.IsAdministrator || roleIds.Count + userIds.Count == 0) return;
+        if (access.IsAdministrator || roleIds.Count + userIds.Count + sides.Count == 0) return;
         var own = (Access)access;
-        var missing = own.Rights.Missing(await RightsLoader.ReachAsync(tx, roleIds, userIds, own.Now));
+        IReadOnlyList<string> missing = [.. own.Rights.Missing(await RightsLoader.ReachAsync(tx, roleIds, userIds, own.Now)), .. await MissingSidesAsync(tx, access, sides)];
         if (missing.Count == 0) return;
         throw field is null ? SecurityErrors.CannotGrant.With(("permissions", missing)) : SecurityErrors.CannotGrant.ForField(field, null, ("permissions", missing));
     }
@@ -235,16 +235,36 @@ internal sealed class RightsGuard(IStamps stamps, IEventHub events)
     /// <summary>Öffnet jemandem neue Seiten: Das darf ein Administrator, sonst nur, wer selbst auf diese Seiten darf; sonst 403.</summary>
     public static async Task RequireCoversSidesAsync(DbTx tx, IAccess access, IReadOnlyCollection<Side> added)
     {
-        if (access.IsAdministrator || added.Count == 0) return;
-        var own = access.Actor.UserId is { } userId ? await AccountStore.SidesAsync(tx, userId) : [];
-        var missing = added.Except(own).Order().ToList();
-        if (missing.Count > 0) throw SecurityErrors.CannotGrant.ForField("sides", null, ("permissions", missing.Select(s => "side." + EnumText.Of(s)).ToList()));
+        if (access.IsAdministrator) return;
+        var missing = await MissingSidesAsync(tx, access, added);
+        if (missing.Count > 0) throw SecurityErrors.CannotGrant.ForField("sides", null, ("permissions", missing));
     }
 
-    /// <summary>Das Konto hat nicht mehr Rechte als der Handelnde, auch nicht durch eine laufende oder künftige Vertretung; sonst 403.</summary>
+    /// <summary>
+    /// Das Konto hat nicht mehr Rechte als der Handelnde, auch nicht durch eine laufende oder künftige Vertretung, und gilt auf keiner Seite, auf die er nicht darf; sonst 403. Bei einer Gruppe
+    /// zählen die Seiten ihrer Mitglieder. Das eigene Konto übernimmt niemand; was ihm hinzugefügt wird, prüft der Aufrufer wie bei jedem anderen.
+    /// </summary>
     public static async Task RequireCoversAsync(DbTx tx, IAccess access, PrincipalKind kind, string id)
     {
-        if (!access.IsAdministrator) await RequireCoversAsync(tx, access, await AllRoleIdsAsync(tx, kind, id), kind == PrincipalKind.User ? [id] : []);
+        if (access.IsAdministrator || (kind == PrincipalKind.User && id == access.Actor.UserId)) return;
+        await RequireCoversAsync(tx, access, await AllRoleIdsAsync(tx, kind, id), kind == PrincipalKind.User ? [id] : [], await AccountStore.AllSidesAsync(tx, kind, id));
+    }
+
+    /// <summary>Wem etwas gegeben wird, der gilt auf keiner Seite, auf die der Handelnde nicht darf; sonst 403. Ein Recht wirkt dort, wo der andere sich anmeldet.</summary>
+    public static async Task RequireCoversSidesOfAsync(DbTx tx, IAccess access, IEnumerable<MemberRef> receivers, string? field = null)
+    {
+        if (access.IsAdministrator) return;
+        var sides = new HashSet<Side>();
+        foreach (var receiver in receivers) sides.UnionWith(await AccountStore.AllSidesAsync(tx, receiver.Kind, receiver.Id));
+        await RequireCoversAsync(tx, access, [], [], sides, field);
+    }
+
+    /// <summary>Welche dieser Seiten dem Handelnden selbst fehlen. Ein API-Zugang hat genau eine.</summary>
+    private static async Task<IReadOnlyList<string>> MissingSidesAsync(DbTx tx, IAccess access, IReadOnlyCollection<Side> sides)
+    {
+        if (sides.Count == 0) return [];
+        IReadOnlyList<Side> own = access.Actor.UserId is { } userId ? await AccountStore.SidesAsync(tx, userId) : access.Side is { } side ? [side] : [];
+        return [.. sides.Except(own).Order().Select(s => "side." + EnumText.Of(s))];
     }
 }
 

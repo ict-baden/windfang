@@ -265,8 +265,8 @@ internal sealed class UserService(
             await accounts.InsertAsync(tx, user);
             await AccountStore.SetRolesAsync(tx, PrincipalKind.User, user.Id, roles);
             await AccountStore.SetGroupsAsync(tx, user.Id, groups);
-            await RightsGuard.RequireCoversAsync(tx, access, PrincipalKind.User, user.Id);
             await RightsGuard.RequireCoversSidesAsync(tx, access, Security.Sides.Read(user.Sides));
+            await RightsGuard.RequireCoversAsync(tx, access, PrincipalKind.User, user.Id);
             var changes = new AuditChanges().Add("userName", null, userName).Add("displayName", null, user.DisplayName).Add("email", null, user.Email).Add("sides", [], Security.Sides.Read(user.Sides)).Add("status", null, user.Status);
             if (roles.Count > 0) changes.Add("roles", null, await AccountStore.NamesAsync(tx, "security_roles", roles));
             if (groups.Count > 0) changes.Add("groups", null, await AccountStore.NamesAsync(tx, "security_groups", groups));
@@ -331,7 +331,8 @@ internal sealed class UserService(
                 var groups = await AccountStore.ExistingAsync(tx, "security_groups", input.GroupIds.Value, "groupIds");
                 var (added, removed) = await AccountStore.SetGroupsAsync(tx, id, groups);
                 await RequireLocalGroupsAsync(tx, [.. added, .. removed]);
-                await RightsGuard.RequireCoversAsync(tx, access, PrincipalKind.User, id);
+                // Was dazukommt, für sich: Beim eigenen Konto sieht die Prüfung am Anfang nicht hin.
+                foreach (var groupId in added) await RightsGuard.RequireCoversRolesAsync(tx, access, await RightsGuard.AllRoleIdsAsync(tx, PrincipalKind.Group, groupId));
                 changes.Add("groups", await AccountStore.NamesAsync(tx, "security_groups", removed), await AccountStore.NamesAsync(tx, "security_groups", added));
             }
             if (!changes.Any) return await DetailAsync(tx, id, rules);

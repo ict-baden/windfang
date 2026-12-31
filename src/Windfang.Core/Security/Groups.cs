@@ -232,6 +232,7 @@ internal sealed class GroupService(Db db, RightsGuard guard, IAuditLog audit, IE
             if (added.Count + removed.Count > 0)
             {
                 if (group.Source != UserRow.LocalSource) throw SecurityErrors.ExternalGroup.Error();
+                await RightsGuard.RequireCoversSidesOfAsync(tx, access, added.Select(m => new MemberRef(PrincipalKind.User, m)), memberField);
                 foreach (var userId in added) await tx.ExecuteAsync("INSERT INTO security_group_members (group_id, user_id) VALUES (@Id, @userId)", new { group.Id, userId });
                 if (removed.Count > 0) await tx.ExecuteAsync("DELETE FROM security_group_members WHERE group_id = @Id AND user_id {IN removed}", new { group.Id, removed = JsonList.Of(removed) });
                 changes.Add("members", await UserNamesAsync(tx, removed), await UserNamesAsync(tx, added));
