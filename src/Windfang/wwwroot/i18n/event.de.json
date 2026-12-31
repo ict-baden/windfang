@@ -1,0 +1,14 @@
+{
+  "event.approval.acknowledged": "{person} hat die Notfreigabe für {number} auf der Strecke „{route}“ zur Kenntnis genommen",
+  "event.approval.emergency": "{person} hat für {number} auf der Strecke „{route}“ eine Notfreigabe erteilt",
+  "event.inspection.lateThreat": "Sendung {number} war schon abgeholt. Mit neuen Signaturen hat „{scanner}“ darin etwas gefunden: {threat}",
+  "event.inspection.threat": "„{scanner}“ hat in Sendung {number} etwas gefunden: {threat}",
+  "event.scanner.failed": "Der Scanner „{scanner}“ ist nicht bereit. {reason}",
+  "event.scanner.recovered": "Der Scanner „{scanner}“ ist wieder bereit",
+  "event.shipment.held": "Die Sendung {number} auf „{route}“ ist angehalten. {reason}",
+  "event.shipment.lateFinding": "Nachträglicher Fund in der Sendung {number} auf „{route}“. {reason}",
+  "event.shipment.rejected": "Die Sendung {number} auf „{route}“ ist gesperrt. {reason}",
+  "event.task.failed": "Die Aufgabe „{task}“ ist gescheitert",
+  "event.task.recovered": "Die Aufgabe „{task}“ läuft wieder",
+  "event.vault.corrupt": "Eine Datei im Tresor ist beschädigt oder verändert"
+}

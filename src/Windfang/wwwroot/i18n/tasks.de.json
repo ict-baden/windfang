@@ -1,0 +1,15 @@
+{
+  "tasks.audit.verify": "Systemverlauf prüfen",
+  "tasks.data.content.cleanup": "Nicht mehr benutzte Inhalte entfernen",
+  "tasks.data.optimize": "Datenbank optimieren",
+  "tasks.operations.alerts.watch": "Speicherplatz überwachen",
+  "tasks.operations.attempts.cleanup": "Vermerke über abgebrochene Arbeit entfernen",
+  "tasks.operations.backup": "Datenbank sichern",
+  "tasks.operations.messages.cleanup": "Alte Ereignisse, Alarme und E-Mails löschen",
+  "tasks.operations.notices.cleanup": "Veraltete Hinweise entfernen",
+  "tasks.security.accounts.inactive": "Unbenutzte Konten sperren",
+  "tasks.security.directory.sync": "Konten mit Verzeichnissen abgleichen",
+  "tasks.security.sessions.cleanup": "Abgelaufene Sitzungen entfernen",
+  "tasks.shipments.cleanup": "Abgelaufene Sendungen schließen und Inhalte löschen",
+  "tasks.vault.cleanup": "Gelöschte Dateien aus dem Tresor entfernen"
+}

@@ -1,0 +1,18 @@
+{
+  "inspection.commandUnknown": "Le fichier de configuration du serveur ne contient pas de programme d’analyse « {id} ».",
+  "inspection.lastScanner": "C’est le dernier analyseur obligatoire et des liaisons sont actives. Configurez-en d’abord un autre ou suspendez les liaisons.",
+  "inspection.reason.failed": "Le contrôle de « {file} » n’a pas abouti. {reason} Windfang réessaie de lui-même.",
+  "inspection.reason.noScanner": "Aucun analyseur obligatoire n’est configuré.",
+  "inspection.reason.recheck": "Est contrôlé une nouvelle fois.",
+  "inspection.reason.retry": "Nouvel essai, le contrôle n’ayant pas été possible auparavant.",
+  "inspection.reason.rule": "« {file} » ne peut pas passer ici. {reason}",
+  "inspection.reason.scanner": "« {scanner} » n’a pas encore pu contrôler. {reason} Windfang réessaie de lui-même.",
+  "inspection.reason.threat": "« {scanner} » a détecté quelque chose dans « {file} » : {threat}",
+  "inspection.reason.unable": "« {file} » ne peut pas être contrôlé entièrement. {reason}",
+  "inspection.reason.unableScanner": "« {scanner} » ne peut pas contrôler « {file} ». {reason}",
+  "inspection.reason.unknown": "Le contrôle n’a pas de résultat fiable.",
+  "inspection.running": "Cet envoi est déjà en cours de contrôle.",
+  "inspection.scannerNotReady": "L’analyseur « {name} » n’est pas prêt.",
+  "inspection.testRunning": "Cet analyseur est en cours de test.",
+  "inspection.threatUnnamed": "une détection sans nom"
+}

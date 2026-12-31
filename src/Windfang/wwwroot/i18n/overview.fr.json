@@ -1,0 +1,22 @@
+{
+  "overview.arrived": "Arrivés récemment",
+  "overview.arrived.none": "Rien n’est encore arrivé.",
+  "overview.first": "Deux portes, jamais ouvertes ensemble",
+  "overview.first.scene": "La porte est ouverte. Le premier colis peut arriver.",
+  "overview.first.send": "Les fichiers entrent d’un côté, sont contrôlés au milieu et se retirent de l’autre. Essayez avec un petit fichier.",
+  "overview.first.text": "Les fichiers entrent d’un côté, sont contrôlés au milieu et se retirent de l’autre. Dès qu’un envoi est en route, il apparaît ici.",
+  "overview.hello.day": "Bonjour, {name}",
+  "overview.hello.evening": "Bonsoir, {name}",
+  "overview.hello.morning": "Bonjour, {name}",
+  "overview.latest": "Dernier envoi en route",
+  "overview.latest.own": "Votre dernier envoi",
+  "overview.open": "Tout voir",
+  "overview.picks": "Afficher un autre envoi dans l’image",
+  "overview.send": "Déposer un envoi",
+  "overview.todo.approve": "Approuver",
+  "overview.todo.collect": "Retirer",
+  "overview.todo.draft": "Finir le dépôt",
+  "overview.todo.inspect": "Décider",
+  "overview.waiting": "En attente de vous",
+  "overview.waiting.none": "Rien. Vous pouvez souffler."
+}

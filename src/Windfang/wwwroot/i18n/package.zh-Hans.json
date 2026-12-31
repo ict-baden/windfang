@@ -1,0 +1,9 @@
+{
+  "package.altered": "数据包在签名后被更改，更改位于文件之外。",
+  "package.fileCorrupt": "数据包中的文件“{file}”已损坏或被更改。",
+  "package.incomplete": "数据包缺少部分内容：{missing}",
+  "package.otherSender": "数据包完好，但由另一台服务器签名。其指纹为 {actual}，预期为 {expected}。",
+  "package.part.directory": "数据包末尾",
+  "package.signatureInvalid": "数据包签名不正确。",
+  "package.unreadable": "这不是 Windfang 数据包，或来自更新的版本。"
+}

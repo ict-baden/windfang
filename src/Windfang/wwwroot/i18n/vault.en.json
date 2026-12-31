@@ -1,0 +1,13 @@
+{
+  "vault.chunkCorrupt": "A part of the file arrived damaged. It has to be sent again.",
+  "vault.corrupt": "The stored file is damaged or was changed. It is not handed out.",
+  "vault.diskFull": "Not enough free space on the server: {needed, number} MB are needed, {free, number} MB are free.",
+  "vault.erased": "The contents have been deleted. Checksum, findings and decisions remain.",
+  "vault.folderUnavailable": "The server cannot reach its vault folder.",
+  "vault.incomplete": "The file has not arrived completely yet.",
+  "vault.notice.folderMissing": "The vault folder is missing: {folder}. Until it is back, nothing can be handed in, checked or collected. Is the drive connected?",
+  "vault.notice.full": "The vault is almost full, new files are refused. {megabytes, number} MB are free.",
+  "vault.notice.otherKey": "The files in the vault were encrypted with another master key and cannot be read. Put the matching file “schluessel” back into the data folder.",
+  "vault.offsetMismatch": "The upload continues at another position ({expected}).",
+  "vault.tooMuch": "More arrived than was announced."
+}

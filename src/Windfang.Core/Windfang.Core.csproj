@@ -1,0 +1,34 @@
+<!-- SPDX-License-Identifier: MIT -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Logik ohne ASP.NET: Daten und Module. Das Bedienen über HTTP und Befehlszeile liegt in src/Windfang. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Windfang.Core</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Dapper" Version="2.1.100" />
+    <PackageReference Include="MailKit" Version="5.2.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="Npgsql" Version="10.0.4" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Security\common-passwords.txt" LogicalName="common-passwords.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- public ist, was andere Module benutzen; Dienste eines Moduls sind internal und nur für seine Endpunkte sichtbar -->
+    <InternalsVisibleTo Include="windfang" />
+    <InternalsVisibleTo Include="Windfang.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\IctBaden.Inspection\IctBaden.Inspection.csproj" />
+  </ItemGroup>
+
+</Project>

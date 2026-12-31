@@ -1,0 +1,28 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Nach dem Entfernen. „remove“ behält Daten und Einstellungen, „purge“ löscht beides.
+set -e
+
+unit=ictbaden-windfang.service
+
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    systemctl --system daemon-reload >/dev/null || true
+fi
+
+if [ "$1" = purge ]; then
+    if command -v deb-systemd-helper >/dev/null; then deb-systemd-helper purge "$unit" >/dev/null || true; fi
+    # Mit DynamicUser liegen die Ordner unter „private“, daneben steht ein Verweis. Eingehängte Datenträger darin bleiben unberührt.
+    for base in /var/lib /var/cache; do
+        if [ "$base" = /var/lib ]; then name=ictbaden/windfang; else name=ictbaden-windfang; fi
+        for folder in "$base/$name" "$base/private/$name"; do
+            if [ -L "$folder" ]; then
+                rm -f "$folder"
+            elif [ -d "$folder" ]; then
+                rm -rf --one-file-system "$folder" || echo "Not everything in $folder could be deleted." >&2
+            fi
+        done
+    done
+    # Gemeinsame Ordner nur, wenn kein anderes Programm von ICT Baden etwas darin hat
+    rmdir --ignore-fail-on-non-empty /var/lib/ictbaden /var/lib/private/ictbaden 2>/dev/null || true
+    rmdir --ignore-fail-on-non-empty /etc/ictbaden/windfang /etc/ictbaden 2>/dev/null || true
+fi

@@ -1,0 +1,15 @@
+{
+  "tasks.audit.verify": "Vérifier le journal d’audit",
+  "tasks.data.content.cleanup": "Supprimer les contenus qui ne servent plus",
+  "tasks.data.optimize": "Optimiser la base de données",
+  "tasks.operations.alerts.watch": "Surveiller l’espace de stockage",
+  "tasks.operations.attempts.cleanup": "Supprimer les notes sur les travaux interrompus",
+  "tasks.operations.backup": "Sauvegarder la base de données",
+  "tasks.operations.messages.cleanup": "Supprimer les anciens événements, alertes et e-mails",
+  "tasks.operations.notices.cleanup": "Supprimer les avis obsolètes",
+  "tasks.security.accounts.inactive": "Verrouiller les comptes inutilisés",
+  "tasks.security.directory.sync": "Comparer les comptes avec les annuaires",
+  "tasks.security.sessions.cleanup": "Supprimer les sessions expirées",
+  "tasks.shipments.cleanup": "Clore les envois expirés et supprimer leur contenu",
+  "tasks.vault.cleanup": "Retirer du coffre les fichiers supprimés"
+}

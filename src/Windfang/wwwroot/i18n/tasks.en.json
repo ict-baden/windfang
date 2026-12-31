@@ -1,0 +1,15 @@
+{
+  "tasks.audit.verify": "Verify the audit log",
+  "tasks.data.content.cleanup": "Remove content that is no longer used",
+  "tasks.data.optimize": "Optimise the database",
+  "tasks.operations.alerts.watch": "Watch storage space",
+  "tasks.operations.attempts.cleanup": "Remove notes about interrupted work",
+  "tasks.operations.backup": "Back up the database",
+  "tasks.operations.messages.cleanup": "Delete old events, alerts and emails",
+  "tasks.operations.notices.cleanup": "Remove outdated notices",
+  "tasks.security.accounts.inactive": "Lock unused accounts",
+  "tasks.security.directory.sync": "Compare accounts with directories",
+  "tasks.security.sessions.cleanup": "Remove expired sessions",
+  "tasks.shipments.cleanup": "Close expired shipments and delete their contents",
+  "tasks.vault.cleanup": "Remove deleted files from the vault"
+}

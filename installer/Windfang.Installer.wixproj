@@ -1,0 +1,34 @@
+<!-- SPDX-License-Identifier: MIT -->
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!--
+    MSI von Windfang. Baut nur unter Windows und steht deshalb nicht in Windfang.slnx. Erwartet das veröffentlichte Programm in $(ProgramDir):
+      dotnet publish src/Windfang -c Release -r win-x64 -p:SelfContained=true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -o publish/win-x64
+      dotnet build installer/Windfang.Installer.wixproj -c Release -o publish
+    Das Ergebnis ist publish/windfang-win-x64.msi. Bei WiX 5 bleiben: Ab Version 6 verlangt der Hersteller von Firmen eine Gebühr für die fertigen Pakete.
+  -->
+  <PropertyGroup>
+    <OutputName>windfang-win-x64</OutputName>
+    <OutputType>Package</OutputType>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <Cultures>en-US</Cultures>
+    <!-- Version aus Directory.Build.props; Windows Installer kennt keine Zusätze wie -rc1 -->
+    <ProductVersion Condition="'$(ProductVersion)' == ''">$(Version.Split('-')[0])</ProductVersion>
+    <ProgramDir Condition="'$(ProgramDir)' == ''">$(MSBuildThisFileDirectory)..\publish\win-x64\</ProgramDir>
+    <DefineConstants>ProductVersion=$(ProductVersion);ProgramDir=$([MSBuild]::EnsureTrailingSlash('$(ProgramDir)'));AssetsDir=$(MSBuildThisFileDirectory)..\src\Windfang\Assets\</DefineConstants>
+    <!-- Je Version ein eigener Ordner: WiX merkt nicht, wenn sich nur die Version ändert, und nähme sonst die MSI vom letzten Mal -->
+    <IntermediateOutputPath>obj\$(Configuration)\$(ProductVersion)\</IntermediateOutputPath>
+    <!-- Gilt den .NET-Projekten; WiX legt seine Fehlersuchdatei daneben, sie wird nicht ausgeliefert -->
+    <DebugType>full</DebugType>
+    <!-- ICE38/43/57 schlagen bei Startmenü-Einträgen in Paketen für alle Benutzer fälschlich an.
+         ICE61 warnt vor AllowSameVersionUpgrades, das ist gewollt (siehe Package.wxs). -->
+    <SuppressIces>ICE38;ICE43;ICE57;ICE61</SuppressIces>
+    <!-- Die ICE-Prüfungen brauchen den Dienst von Windows Installer und dauern auf den Rechnern von GitHub unnötig lange -->
+    <SuppressValidation Condition="'$(CI)' == 'true'">true</SuppressValidation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Firewall.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+    <PackageReference Include="WixToolset.Util.wixext" Version="5.0.2" />
+  </ItemGroup>
+</Project>

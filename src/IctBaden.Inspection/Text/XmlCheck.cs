@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: MIT
+using System.Text;
+using System.Xml;
+using IctBaden.Inspection.Content;
+
+namespace IctBaden.Inspection.Text;
+
+/// <summary>XML ist kaputt oder verboten.</summary>
+internal sealed class XmlRejectedException(string id, int line) : Exception
+{
+    public string Id => id;
+    public int Line => line;
+}
+
+/// <summary>Liest XML ohne DTD, ohne fremde Verweise und mit begrenzter Tiefe, ohne einen Baum aufzubauen.</summary>
+internal static class XmlCheck
+{
+    private const int DeepestElement = 512;
+
+    // Ohne diese Tabellen scheitert XML mit encoding="windows-1252", das ältere Werkzeuge gern schreiben
+    static XmlCheck() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
+    /// <summary>Geht alles durch und ruft <paramref name="visit"/> für jeden Knoten.</summary>
+    /// <exception cref="XmlRejectedException">DTD, nicht wohlgeformt oder zu tief.</exception>
+    public static void Read(Stream content, CancellationToken ct, Action<XmlReader>? visit)
+    {
+        using var reader = XmlReader.Create(content, new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersFromEntities = 1024, CloseInput = false,
+        });
+        var elements = false;
+        try
+        {
+            var nodes = 0;
+            while (reader.Read())
+            {
+                if (++nodes % 1024 == 0) ct.ThrowIfCancellationRequested();
+                elements |= reader.NodeType == XmlNodeType.Element;
+                if (reader.Depth > DeepestElement) throw new XmlRejectedException(FindingIds.XmlDamaged, Line(reader));
+                visit?.Invoke(reader);
+            }
+        }
+        catch (XmlException ex)
+        {
+            // Beides ist gesperrt; der Unterschied zählt nur für den Klartext
+            throw new XmlRejectedException(!elements && HasDocumentType(content) ? FindingIds.XmlDtd : FindingIds.XmlDamaged, ex.LineNumber);
+        }
+    }
+
+    /// <summary>Wie <see cref="Read"/>, meldet den Fehler aber selbst; <c>false</c> dann.</summary>
+    public static bool Report(FileContent content, string path, FindingList findings, CancellationToken ct, Action<XmlReader>? visit)
+    {
+        try
+        {
+            using var stream = content.OpenStream();
+            Read(stream, ct, visit);
+            return true;
+        }
+        catch (XmlRejectedException ex)
+        {
+            if (ex.Id == FindingIds.XmlDtd) findings.Add(ex.Id, Verdict.Blocked, path);
+            else findings.Add(ex.Id, Verdict.Blocked, path, ("line", ex.Line));
+            return false;
+        }
+    }
+
+    private static bool HasDocumentType(Stream content)
+    {
+        content.Position = 0;
+        var head = new byte[64 * 1024];
+        var read = content.ReadAtLeast(head, head.Length, false);
+        // Ohne Nullbytes sieht UTF-16 hier aus wie ASCII
+        return Encoding.Latin1.GetString(head, 0, read).Replace("\0", "", StringComparison.Ordinal).Contains("<!DOCTYPE", StringComparison.Ordinal);
+    }
+
+    private static int Line(XmlReader reader) => reader is IXmlLineInfo info ? info.LineNumber : 0;
+}

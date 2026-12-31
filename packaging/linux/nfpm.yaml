@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: MIT
+# Bauplan der deb- und rpm-Pakete für nfpm. Aufruf nur über build.sh; es setzt VERSION, ARCH, PROGRAM und SOURCE_DATE_EPOCH.
+# rpmbuild und dpkg-deb kommen bewusst nicht vor: rpmbuild würde die Programmdatei nachbearbeiten (strip) und damit unbrauchbar machen.
+name: ictbaden-windfang
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+version_schema: semver
+release: "1"
+section: admin
+priority: optional
+maintainer: ICT Baden GmbH <security@ict-baden.de>
+vendor: ICT Baden GmbH
+homepage: https://github.com/ict-baden/windfang
+license: MIT
+description: |-
+  Self-hosted file transfer lock between office and plant networks
+  Windfang brings recipes, firmware and documents from the office network into
+  a plant network and back: hand in, check, approve, pick up on the other side,
+  with a record of everything. The server stands between the networks, and
+  neither side ever reaches the other. Virus scanners such as ClamAV are
+  connected, not included. .NET is included.
+
+contents:
+  - { type: dir, dst: /opt/ictbaden }
+  - { type: dir, dst: /opt/ictbaden/windfang }
+  - { src: "${PROGRAM}/windfang", dst: /opt/ictbaden/windfang/windfang, expand: true, file_info: { mode: 0755 } }
+  - { src: "${PROGRAM}/libe_sqlite3.so", dst: /opt/ictbaden/windfang/libe_sqlite3.so, expand: true, file_info: { mode: 0644 } }
+  - { src: "${PROGRAM}/LICENSE.txt", dst: /opt/ictbaden/windfang/LICENSE.txt, expand: true, file_info: { mode: 0644 } }
+  - { src: "${PROGRAM}/THIRD-PARTY-NOTICES.txt", dst: /opt/ictbaden/windfang/THIRD-PARTY-NOTICES.txt, expand: true, file_info: { mode: 0644 } }
+  - { src: windfang.sh, dst: /usr/bin/windfang, file_info: { mode: 0755 } }
+
+  - { src: ../ictbaden-windfang.service, dst: /usr/lib/systemd/system/ictbaden-windfang.service, file_info: { mode: 0644 } }
+  - { type: dir, dst: /usr/lib/systemd/system/ictbaden-windfang.service.d }
+  - { src: package.conf, dst: /usr/lib/systemd/system/ictbaden-windfang.service.d/10-package.conf, file_info: { mode: 0644 } }
+
+  # Nur root: Hier kann jemand Kennwörter eintragen. systemd liest die Datei als root und gibt dem Dienst die Werte mit.
+  - { type: dir, dst: /etc/ictbaden }
+  - { type: dir, dst: /etc/ictbaden/windfang }
+  - { type: config|noreplace, src: windfang.env, dst: /etc/ictbaden/windfang/windfang.env, file_info: { mode: 0600 } }
+
+  - { src: copyright, dst: /usr/share/doc/ictbaden-windfang/copyright, packager: deb, file_info: { mode: 0644 } }
+  - { type: license, src: ../../LICENSE, dst: /usr/share/licenses/ictbaden-windfang/LICENSE, packager: rpm, file_info: { mode: 0644 } }
+
+# glibc: gemessen an den mitgelieferten Bibliotheken (libe_sqlite3 braucht 2.28). ICU, OpenSSL und Zeitzonen sucht .NET erst zur Laufzeit.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.28)
+      - libgcc-s1
+      - libstdc++6
+      - libssl3t64 | libssl3
+      # Der Paketname enthält die Fassung und ändert sich mit jeder Distribution; .NET nimmt, was da ist
+      - libicu76 | libicu74 | libicu78 | libicu72 | libicu70 | libicu77 | libicu79 | libicu80 | libicu81 | libicu82
+      - ca-certificates
+      - tzdata
+      - systemd
+    scripts:
+      postinstall: deb/postinst
+      preremove: deb/prerm
+      postremove: deb/postrm
+  rpm:
+    depends:
+      - glibc >= 2.28
+      - libgcc
+      - libstdc++
+      - openssl-libs
+      - libicu
+      - ca-certificates
+      - tzdata
+      - systemd
+    scripts:
+      postinstall: rpm/post
+      preremove: rpm/preun
+      postremove: rpm/postun
+
+deb:
+  compression: xz
+rpm:
+  group: System Environment/Daemons
+  summary: Self-hosted file transfer lock between office and plant networks
+  compression: zstd

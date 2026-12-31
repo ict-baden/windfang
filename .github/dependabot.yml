@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: MIT
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      nuget:
+        patterns: ["*"]
+    ignore:
+      # Folgen der .NET-Version des Projekts (net10.0) und werden mit ihr gemeinsam angehoben
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Data.Sqlite*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.Security.Cryptography.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Npgsql*"
+        update-types: ["version-update:semver-major"]
+      # Ab Version 6 verlangt der Hersteller von Firmen eine Gebühr (installer/Windfang.Installer.wixproj)
+      - dependency-name: "WixToolset.*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: npm
+    directory: "/tests/e2e"
+    schedule:
+      interval: monthly
+  - package-ecosystem: docker
+    directory: "/packaging"
+    schedule:
+      interval: monthly
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly

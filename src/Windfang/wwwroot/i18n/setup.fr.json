@@ -1,0 +1,19 @@
+{
+  "setup.done": "Tout est configuré. Les envois peuvent circuler.",
+  "setup.go": "Configurer",
+  "setup.open": "Une étape après l’autre. Le serveur remarque de lui-même ce qui est fait.",
+  "setup.page": "Premiers pas",
+  "setup.page.text": "Ce qui manque encore avant le premier envoi.",
+  "setup.state.done": "Fait",
+  "setup.state.open": "À faire",
+  "setup.state.waiting": "Plus tard",
+  "setup.step.access": "Adresses et certificats",
+  "setup.step.access.text": "Les adresses par lesquelles le bureau et la production atteignent ce serveur, et leur certificat.",
+  "setup.step.people": "Personnes",
+  "setup.step.people.text": "Des comptes pour les deux côtés ou un service de connexion de votre entreprise.",
+  "setup.step.route": "Première liaison",
+  "setup.step.route.text": "D’où vers où, ce qui est autorisé et qui approuve.",
+  "setup.step.route.waiting": "Un analyseur obligatoire doit d’abord être prêt.",
+  "setup.step.scanners": "Antivirus",
+  "setup.step.scanners.text": "Sans analyseur ayant réussi son autotest, rien n’est transmis."
+}

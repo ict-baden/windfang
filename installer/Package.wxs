@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!--
+  MSI von Windfang: Programm nach %ProgramFiles%\ICT Baden\Windfang, Windows-Dienst, Startmenü-Eintrag und je eine Firewallregel für Büro und Anlage.
+
+  Den Dienst richtet das Programm selbst ein („windfang service install“). So gibt es das eigene Konto NT SERVICE\ictbaden-windfang, den verzögerten
+  Start, den Neustart nach Fehlern und vor allem die engen Rechte des Datenordners nur an einer Stelle: src/Windfang.Core/Hosting/ServiceSetup.cs.
+
+    neu            Dateien ablegen, „service install“; scheitert etwas, nimmt „service uninstall“ es zurück
+    Aktualisierung Dienst anhalten, Dateien tauschen, Dienst starten. Der Eintrag des Dienstes bleibt, mit allem, was jemand daran geändert hat
+    Reparatur      wie Aktualisierung; fehlt der Dienst, wird er neu eingerichtet
+    Entfernen      Dienst anhalten, Dateien entfernen, zuletzt den Eintrag des Dienstes löschen. Der Datenordner bleibt immer
+
+  Eigenschaften für die Befehlszeile: DATAFOLDER (Datenordner, nur beim ersten Mal), INSTALLFOLDER, ADDLOCAL=Main (ohne Firewallregeln;
+  mit einer: ADDLOCAL=Main,FirewallOffice oder ADDLOCAL=Main,FirewallPlant).
+  Der UpgradeCode und die Guid der Komponenten ändern sich nie mehr.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:fire="http://wixtoolset.org/schemas/v4/wxs/firewall"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Windfang"
+           Manufacturer="ICT Baden GmbH"
+           Version="$(ProductVersion)"
+           UpgradeCode="9499f3cb-619b-427b-a7a3-306663ab5964"
+           Scope="perMachine"
+           Compressed="yes">
+
+    <SummaryInformation Description="Windfang - file transfer lock between office and plant networks" />
+
+    <!-- AllowSameVersionUpgrades: Windows Installer kennt keine Vorabversionen, 1.1.0-rc1 und 1.1.0 sind für ihn gleich.
+         afterInstallInitialize: Das alte Programm verschwindet innerhalb des Vorgangs. Geht danach etwas schief, kommt es zurück. -->
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Windfang is already installed. An older one cannot read its database." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="Windfang.ico" SourceFile="$(AssetsDir)windfang.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Windfang.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/ict-baden/windfang" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/ict-baden/windfang/blob/main/SUPPORT.md" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/ict-baden/windfang/releases/latest" />
+
+    <!-- Nie von selbst neu starten; wird es ausnahmsweise nötig, meldet msiexec 3010 -->
+    <Property Id="REBOOT" Value="ReallySuppress" />
+
+    <Property Id="WINDOWSBUILD" Secure="yes">
+      <RegistrySearch Id="FindBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" />
+    </Property>
+    <Launch Condition="Installed OR WINDOWSBUILD &gt;= 17763" Message="Windfang needs Windows Server 2019, Windows 10 version 1809 or newer." />
+
+    <!-- Datenordner; leer = Vorgabe des Programms, %ProgramData%\ICT-Baden\Windfang -->
+    <Property Id="DATAFOLDER" Secure="yes" />
+    <Launch Condition="NOT (DATAFOLDER &gt;&gt; &quot;\&quot;)" Message="Please give DATAFOLDER without a backslash at the end." />
+
+    <!-- Wohin eine frühere Fassung das Programm gelegt hat: Wer den Ordner einmal gewählt hat, muss ihn bei der Aktualisierung nicht noch einmal nennen -->
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+    <Property Id="PREVIOUSFOLDER" Secure="yes">
+      <RegistrySearch Id="FindFolder" Root="HKLM" Key="SOFTWARE\ICT-Baden\Windfang" Name="InstallFolder" Type="raw" />
+    </Property>
+    <SetProperty Action="KeepInstallFolder" Id="INSTALLFOLDER" Value="[PREVIOUSFOLDER]" After="AppSearch" Sequence="first"
+                 Condition="PREVIOUSFOLDER AND NOT INSTALLFOLDER" />
+
+    <!-- Gibt es den Dienst schon? Sein Aufruf nennt das Programm, zu dem er gehört. -->
+    <Property Id="EXISTINGSERVICE" Secure="yes">
+      <RegistrySearch Id="FindService" Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\ictbaden-windfang" Name="ImagePath" Type="raw" />
+    </Property>
+    <CustomAction Id="ForeignService" Error="There already is a Windfang service that was set up by hand from another folder. Remove it there as Administrator with 'windfang service uninstall' (this keeps the data), then start this installation again. If it used a data folder of its own, name it: msiexec /i windfang-win-x64.msi DATAFOLDER=&quot;D:\Windfang&quot;" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="COMPANYFOLDER" Name="ICT Baden">
+        <Directory Id="INSTALLFOLDER" Name="Windfang" />
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="Windfang server" Description="The program, its Windows service and the entry in the start menu." Level="1"
+             ConfigurableDirectory="INSTALLFOLDER" AllowAbsent="no" AllowAdvertise="no" Display="expand">
+      <Files Include="$(ProgramDir)**" Directory="INSTALLFOLDER">
+        <Exclude Files="$(ProgramDir)**.pdb" />
+      </Files>
+
+      <Component Id="Service" Directory="INSTALLFOLDER" Guid="dd2fd5c5-6099-4d0d-803b-7fadd477b195">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\ICT-Baden\Windfang" Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+        <!-- Vor dem Tausch der Dateien anhalten. Das Starten steht unten: Ein abgeschalteter Dienst ließe sonst die ganze Aktualisierung scheitern. -->
+        <ServiceControl Id="StopService" Name="ictbaden-windfang" Stop="both" Wait="yes" />
+      </Component>
+
+      <Component Id="StartMenu" Directory="ProgramMenuFolder" Guid="1346b1d1-a4ef-445a-baf2-5bbeec7342b5">
+        <!-- Eine Verknüpfung auf eine Adresse ist eine kleine INI-Datei; so schreibt und entfernt sie Windows Installer selbst -->
+        <IniFile Id="ShortcutUrl" Directory="ProgramMenuFolder" Action="createLine" Name="Windfang.url" Section="InternetShortcut" Key="URL" Value="http://127.0.0.1:9340/" />
+        <IniFile Id="ShortcutIcon" Directory="ProgramMenuFolder" Action="createLine" Name="Windfang.url" Section="InternetShortcut" Key="IconFile" Value="[INSTALLFOLDER]windfang.exe" />
+        <IniFile Id="ShortcutIconIndex" Directory="ProgramMenuFolder" Action="createLine" Name="Windfang.url" Section="InternetShortcut" Key="IconIndex" Value="0" />
+        <RemoveFile Id="RemoveShortcut" Directory="ProgramMenuFolder" Name="Windfang.url" On="uninstall" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\ICT-Baden\Windfang" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <!-- Zwei Regeln, weil es zwei Seiten sind: Wer eine davon nicht oder nur für bestimmte Netze öffnen will, wählt sie ab und legt eine eigene an.
+           Eine geänderte Regel der MSI überlebt die nächste Aktualisierung nicht. IgnoreFailure: Auf manchen Servern ist der Firewall-Dienst abgeschaltet. -->
+      <Feature Id="FirewallOffice" Title="Firewall rule for the office side" Level="1" AllowAdvertise="no"
+               Description="Lets computers of the network reach the office side on TCP port 9341. The administration stays closed.">
+        <Component Id="FirewallOfficeRule" Directory="INSTALLFOLDER" Guid="d9d5783e-742e-47a3-8555-f4a76f383d1d">
+          <fire:FirewallException Id="OfficeAccess" Name="Windfang: Office (TCP 9341)" Description="People and programs of the office hand in and pick up files at Windfang."
+                                  Program="[INSTALLFOLDER]windfang.exe" Port="9341" Protocol="tcp" Profile="all" Scope="any" IgnoreFailure="yes" />
+          <RegistryValue Root="HKLM" Key="SOFTWARE\ICT-Baden\Windfang" Name="FirewallOffice" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Feature>
+      <Feature Id="FirewallPlant" Title="Firewall rule for the plant side" Level="1" AllowAdvertise="no"
+               Description="Lets computers of the network reach the plant side on TCP port 9342. The administration stays closed.">
+        <Component Id="FirewallPlantRule" Directory="INSTALLFOLDER" Guid="1c581886-0c7c-41c4-8a6b-1d392a1d97b1">
+          <fire:FirewallException Id="PlantAccess" Name="Windfang: Plant (TCP 9342)" Description="People and programs of the plant hand in and pick up files at Windfang."
+                                  Program="[INSTALLFOLDER]windfang.exe" Port="9342" Protocol="tcp" Profile="all" Scope="any" IgnoreFailure="yes" />
+          <RegistryValue Root="HKLM" Key="SOFTWARE\ICT-Baden\Windfang" Name="FirewallPlant" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Feature>
+    </Feature>
+
+    <!-- „service install“ legt den Datenordner mit engen Rechten an, richtet den Dienst ein und startet ihn -->
+    <SetProperty Action="ServiceDefaultFolder" Id="InstallService" Value="&quot;[INSTALLFOLDER]windfang.exe&quot; service install"
+                 Before="InstallService" Sequence="execute" Condition="NOT DATAFOLDER" />
+    <SetProperty Action="ServiceOwnFolder" Id="InstallService" Value="&quot;[INSTALLFOLDER]windfang.exe&quot; service install --data &quot;[DATAFOLDER]&quot;"
+                 Before="InstallService" Sequence="execute" Condition="DATAFOLDER" />
+    <CustomAction Id="InstallService" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="check" />
+    <SetProperty Id="UndoInstallService" Value="&quot;[INSTALLFOLDER]windfang.exe&quot; service uninstall" Before="UndoInstallService" Sequence="execute" />
+    <CustomAction Id="UndoInstallService" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="rollback" Impersonate="no" Return="ignore" />
+    <!-- Nach einer Aktualisierung; ist der Dienst abgeschaltet, bleibt er es -->
+    <SetProperty Id="StartService" Value="&quot;[System64Folder]sc.exe&quot; start ictbaden-windfang" Before="StartService" Sequence="execute" />
+    <CustomAction Id="StartService" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- Erst wenn alles andere gelungen ist: Bricht das Entfernen ab, sind Programm und Dienst wieder da -->
+    <SetProperty Id="DeleteService" Value="&quot;[System64Folder]sc.exe&quot; delete ictbaden-windfang" Before="DeleteService" Sequence="execute" />
+    <CustomAction Id="DeleteService" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="commit" Impersonate="no" Return="ignore" />
+    <!-- Die Quelle in der Ereignisanzeige legt „service install“ an -->
+    <SetProperty Id="DeleteEventSource" Value="&quot;[System64Folder]reg.exe&quot; delete HKLM\SYSTEM\CurrentControlSet\Services\EventLog\Application\ictbaden-windfang /f" Before="DeleteEventSource" Sequence="execute" />
+    <CustomAction Id="DeleteEventSource" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="commit" Impersonate="no" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="ForeignService" After="CostFinalize" Condition="EXISTINGSERVICE AND NOT (EXISTINGSERVICE ~&gt;&lt; INSTALLFOLDER) AND NOT REMOVE" />
+      <Custom Action="UndoInstallService" After="InstallFiles" Condition="NOT EXISTINGSERVICE AND NOT (REMOVE = &quot;ALL&quot;)" />
+      <Custom Action="InstallService" After="UndoInstallService" Condition="NOT EXISTINGSERVICE AND NOT (REMOVE = &quot;ALL&quot;)" />
+      <Custom Action="StartService" After="StartServices" Condition="EXISTINGSERVICE AND NOT (REMOVE = &quot;ALL&quot;)" />
+      <Custom Action="DeleteEventSource" Before="InstallFinalize" Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="DeleteService" Before="DeleteEventSource" Condition="REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <!-- Oberfläche: Lizenz, Auswahl der Firewallregeln und des Ordners, am Ende der Weg zum Einrichtungscode -->
+    <ui:WixUI Id="WixUI_FeatureTree" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(ProjectDir)license.rtf" />
+    <SetProperty Action="ShowNextSteps" Id="WIXUI_EXITDIALOGOPTIONALTEXT" After="CostFinalize" Sequence="ui" Condition="NOT Installed"
+                 Value="Windfang is running. Open it from the start menu. At the first start it asks for a setup code; an administrator finds it in the data folder, usually [CommonAppDataFolder]ICT-Baden\Windfang\einrichtungscode.txt" />
+  </Package>
+</Wix>

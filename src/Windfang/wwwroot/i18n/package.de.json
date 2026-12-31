@@ -1,0 +1,9 @@
+{
+  "package.altered": "Das Paket wurde nach dem Signieren verändert, außerhalb seiner Dateien.",
+  "package.fileCorrupt": "Die Datei „{file}“ im Paket ist beschädigt oder verändert.",
+  "package.incomplete": "Teile des Pakets fehlen: {missing}",
+  "package.otherSender": "Das Paket ist unversehrt, aber ein anderer Server hat es signiert. Sein Fingerabdruck ist {actual}, erwartet war {expected}.",
+  "package.part.directory": "das Ende des Pakets",
+  "package.signatureInvalid": "Die Signatur des Pakets stimmt nicht.",
+  "package.unreadable": "Das ist kein Paket von Windfang, oder es stammt aus einer neueren Version."
+}

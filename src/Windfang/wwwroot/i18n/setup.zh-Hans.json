@@ -1,0 +1,19 @@
+{
+  "setup.done": "一切设置完毕，传送件可以上路了。",
+  "setup.go": "设置",
+  "setup.open": "逐步完成。服务器会自动识别已完成的步骤。",
+  "setup.page": "入门步骤",
+  "setup.page.text": "首个传送件上路之前还缺什么。",
+  "setup.state.done": "已完成",
+  "setup.state.open": "待办",
+  "setup.state.waiting": "稍后进行",
+  "setup.step.access": "地址和证书",
+  "setup.step.access.text": "办公侧和生产侧访问此服务器所用的地址及其证书。",
+  "setup.step.people": "人员",
+  "setup.step.people.text": "为两侧创建账户，或使用公司的登录服务。",
+  "setup.step.route": "首条通道",
+  "setup.step.route.text": "从哪里到哪里、允许哪些内容、由谁批准。",
+  "setup.step.route.waiting": "必须先有一个必需的扫描器就绪。",
+  "setup.step.scanners": "病毒扫描器",
+  "setup.step.scanners.text": "没有通过自检的扫描器，就不会放行任何内容。"
+}

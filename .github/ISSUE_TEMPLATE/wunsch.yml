@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+name: Feature request
+description: An idea for something new.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem should this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+      description: For example which other tool.

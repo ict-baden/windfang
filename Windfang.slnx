@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/IctBaden.Inspection/IctBaden.Inspection.csproj" />
+    <Project Path="src/Windfang.Core/Windfang.Core.csproj" />
+    <Project Path="src/Windfang/Windfang.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/IctBaden.Inspection.Tests/IctBaden.Inspection.Tests.csproj" />
+    <Project Path="tests/Windfang.Tests/Windfang.Tests.csproj" />
+  </Folder>
+</Solution>

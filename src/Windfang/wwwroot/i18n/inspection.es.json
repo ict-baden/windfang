@@ -1,0 +1,18 @@
+{
+  "inspection.commandUnknown": "No hay ningún programa de escáner «{id}» en el archivo de configuración del servidor.",
+  "inspection.lastScanner": "Es el último escáner obligatorio y hay rutas activas. Configure antes otro o pause las rutas.",
+  "inspection.reason.failed": "La comprobación de «{file}» no terminó. {reason} Windfang lo intentará de nuevo por sí solo.",
+  "inspection.reason.noScanner": "No hay ningún escáner obligatorio configurado.",
+  "inspection.reason.recheck": "Se comprueba de nuevo.",
+  "inspection.reason.retry": "Nuevo intento, ya que antes no fue posible comprobar.",
+  "inspection.reason.rule": "«{file}» no puede pasar por aquí. {reason}",
+  "inspection.reason.scanner": "«{scanner}» aún no ha podido comprobar. {reason} Windfang lo intentará de nuevo por sí solo.",
+  "inspection.reason.threat": "«{scanner}» ha encontrado algo en «{file}»: {threat}",
+  "inspection.reason.unable": "«{file}» no se puede comprobar por completo. {reason}",
+  "inspection.reason.unableScanner": "«{scanner}» no puede comprobar «{file}». {reason}",
+  "inspection.reason.unknown": "La comprobación no tiene un resultado fiable.",
+  "inspection.running": "Este envío ya se está comprobando.",
+  "inspection.scannerNotReady": "El escáner «{name}» no está listo.",
+  "inspection.testRunning": "Este escáner se está probando en este momento.",
+  "inspection.threatUnnamed": "un hallazgo sin nombre"
+}

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+# Vor dem Entfernen ($1 = 0): Dienst anhalten und ausschalten. Bei einer Aktualisierung ($1 = 1) läuft er weiter.
+if [ "$1" -eq 0 ]; then
+    if [ -x /usr/lib/systemd/systemd-update-helper ]; then
+        /usr/lib/systemd/systemd-update-helper remove-system-units ictbaden-windfang.service || :
+    elif [ -d /run/systemd/system ]; then
+        systemctl --no-reload disable --now ictbaden-windfang.service >/dev/null 2>&1 || :
+    fi
+fi
+:

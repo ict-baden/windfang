@@ -1,0 +1,19 @@
+{
+  "setup.done": "Everything is set up. Shipments can travel.",
+  "setup.go": "Set up",
+  "setup.open": "One after the other. The server notices by itself what is done.",
+  "setup.page": "First steps",
+  "setup.page.text": "What is still missing before the first shipment can travel.",
+  "setup.state.done": "Done",
+  "setup.state.open": "To do",
+  "setup.state.waiting": "Comes later",
+  "setup.step.access": "Addresses and certificates",
+  "setup.step.access.text": "Under which addresses office and plant reach this server, and the certificate for them.",
+  "setup.step.people": "People",
+  "setup.step.people.text": "Accounts for both sides, or a sign-in service of your company.",
+  "setup.step.route": "First route",
+  "setup.step.route.text": "From where to where, what is allowed and who approves.",
+  "setup.step.route.waiting": "First a required scanner has to be ready.",
+  "setup.step.scanners": "Virus scanner",
+  "setup.step.scanners.text": "Without a scanner that passes its self-test, nothing is released."
+}

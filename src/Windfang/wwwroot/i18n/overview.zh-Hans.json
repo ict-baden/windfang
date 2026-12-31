@@ -1,0 +1,22 @@
+{
+  "overview.arrived": "最近送达",
+  "overview.arrived.none": "尚无送达内容。",
+  "overview.first": "两扇门，绝不同时打开",
+  "overview.first.scene": "门已打开，等待第一个包裹。",
+  "overview.first.send": "文件从一侧送入，在中间接受检查，再从另一侧领取。用一个小文件试试吧。",
+  "overview.first.text": "文件从一侧送入，在中间接受检查，再从另一侧领取。一旦有传送件上路，这里就会显示。",
+  "overview.hello.day": "{name}，您好",
+  "overview.hello.evening": "{name}，晚上好",
+  "overview.hello.morning": "{name}，早上好",
+  "overview.latest": "最近的传送件",
+  "overview.latest.own": "您最近的传送件",
+  "overview.open": "查看全部",
+  "overview.picks": "在图中显示其他传送件",
+  "overview.send": "投递文件",
+  "overview.todo.approve": "审批",
+  "overview.todo.collect": "领取",
+  "overview.todo.draft": "完成投递",
+  "overview.todo.inspect": "作出决定",
+  "overview.waiting": "等待您处理",
+  "overview.waiting.none": "没有待办事项，可以歇一歇。"
+}

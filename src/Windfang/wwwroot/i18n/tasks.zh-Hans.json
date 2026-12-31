@@ -1,0 +1,15 @@
+{
+  "tasks.audit.verify": "验证审计日志",
+  "tasks.data.content.cleanup": "清除不再使用的内容",
+  "tasks.data.optimize": "优化数据库",
+  "tasks.operations.alerts.watch": "监控存储空间",
+  "tasks.operations.attempts.cleanup": "移除中断工作的记录",
+  "tasks.operations.backup": "备份数据库",
+  "tasks.operations.messages.cleanup": "删除旧的事件、警报和电子邮件",
+  "tasks.operations.notices.cleanup": "移除过期提示",
+  "tasks.security.accounts.inactive": "锁定未使用的账户",
+  "tasks.security.directory.sync": "将账户与目录比对",
+  "tasks.security.sessions.cleanup": "移除过期会话",
+  "tasks.shipments.cleanup": "关闭过期的传送件并删除其内容",
+  "tasks.vault.cleanup": "从保险库中清除已删除的文件"
+}

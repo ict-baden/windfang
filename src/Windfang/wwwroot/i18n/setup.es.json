@@ -1,0 +1,19 @@
+{
+  "setup.done": "Todo está configurado. Los envíos pueden viajar.",
+  "setup.go": "Configurar",
+  "setup.open": "Uno tras otro. El servidor detecta por sí solo lo que ya está hecho.",
+  "setup.page": "Primeros pasos",
+  "setup.page.text": "Lo que falta para que pueda viajar el primer envío.",
+  "setup.state.done": "Hecho",
+  "setup.state.open": "Pendiente",
+  "setup.state.waiting": "Más adelante",
+  "setup.step.access": "Direcciones y certificados",
+  "setup.step.access.text": "Con qué direcciones llegan la oficina y la planta a este servidor, y el certificado correspondiente.",
+  "setup.step.people": "Personas",
+  "setup.step.people.text": "Cuentas para ambos lados o un servicio de inicio de sesión de su empresa.",
+  "setup.step.route": "Primera ruta",
+  "setup.step.route.text": "De dónde a dónde, qué está permitido y quién aprueba.",
+  "setup.step.route.waiting": "Antes debe estar listo un escáner obligatorio.",
+  "setup.step.scanners": "Antivirus",
+  "setup.step.scanners.text": "Sin un escáner que supere su autocomprobación no se libera nada."
+}

@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Vor dem Entfernen: Dienst anhalten. Bei einer Aktualisierung läuft er weiter, bis postinst ihn neu startet.
+set -e
+
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    deb-systemd-invoke stop ictbaden-windfang.service >/dev/null || true
+fi

@@ -1,0 +1,19 @@
+{
+  "setup.done": "Alles ist eingerichtet. Sendungen können reisen.",
+  "setup.go": "Einrichten",
+  "setup.open": "Eins nach dem anderen. Was erledigt ist, merkt der Server von selbst.",
+  "setup.page": "Erste Schritte",
+  "setup.page.text": "Was noch fehlt, bis die erste Sendung reisen kann.",
+  "setup.state.done": "Erledigt",
+  "setup.state.open": "Offen",
+  "setup.state.waiting": "Kommt später",
+  "setup.step.access": "Adressen und Zertifikate",
+  "setup.step.access.text": "Unter welchen Adressen Büro und Anlage den Server erreichen, und das Zertifikat dafür.",
+  "setup.step.people": "Personen",
+  "setup.step.people.text": "Konten für beide Seiten oder ein Anmeldedienst Ihrer Firma.",
+  "setup.step.route": "Erste Strecke",
+  "setup.step.route.text": "Von wo nach wo, was erlaubt ist und wer freigibt.",
+  "setup.step.route.waiting": "Zuerst muss ein Pflicht-Scanner bereit sein.",
+  "setup.step.scanners": "Virenscanner",
+  "setup.step.scanners.text": "Ohne einen Scanner, der seinen Selbsttest besteht, wird nichts freigegeben."
+}

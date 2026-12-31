@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MIT
+using Windfang.Core;
+using Windfang.Core.Data;
+using Windfang.Core.Security;
+
+namespace Windfang.Tests.Security;
+
+/// <summary>Rechte je Strecke: wo sie gelten, wer sie vergibt, Vertretung, API-Zugänge.</summary>
+public sealed class RouteRightsTests
+{
+    [DbTheory]
+    public async Task A_right_counts_only_where_the_route_wants_it(DatabaseKind kind)
+    {
+        await using var server = await WindfangFixture.StartAsync(kind);
+        var role = await RoleAsync(server, "Alles");
+        var person = await server.CreatePersonAsync("lena", Sides.All, role);
+        var strict = await server.CreateRouteAsync("Streng");
+        var open = await server.CreateRouteAsync("Offen", Side.Plant, officeDecides: true);
+        foreach (var route in new[] { strict, open }) await server.GrantAsync(route, role, Enum.GetValues<RouteRight>());
+
+        var expected = new Dictionary<(Side, string), RouteRight[]>
+        {
+            [(Side.Office, strict)] = [RouteRight.Send, RouteRight.View],
+            [(Side.Plant, strict)] = [RouteRight.Approve, RouteRight.Inspect, RouteRight.Collect, RouteRight.View, RouteRight.Emergency],
+            [(Side.Management, strict)] = [RouteRight.View],
+            [(Side.Office, open)] = [RouteRight.Approve, RouteRight.Inspect, RouteRight.Collect, RouteRight.View, RouteRight.Emergency],
+            [(Side.Plant, open)] = [RouteRight.Send, RouteRight.Approve, RouteRight.Inspect, RouteRight.View, RouteRight.Emergency],
+            [(Side.Management, open)] = [RouteRight.View],
+        };
+        foreach (var ((side, route), rights) in expected)
+        {
+            var access = (await server.Get<IAccessFactory>().ForUserAsync(person.Id, side))!;
+            Assert.Equal(rights, Enum.GetValues<RouteRight>().Where(r => access.HasOnRoute(route, r)));
+            Assert.All(rights, r => Assert.Contains(route, access.RoutesWith(r)));
+            Assert.False(access.HasOnRoute("fehlt", RouteRight.View));
+        }
+        // Der Server selbst liest, gibt aber nichts ab, frei oder heraus.
+        Assert.Equal([RouteRight.View], Enum.GetValues<RouteRight>().Where(r => server.System.HasOnRoute(strict, r)));
+        Assert.Equal(["collect", "view"], (await (await server.SignInAsync("lena", side: Side.Office)).GetAsync("/me").Ok())["routeRights"]!.AsArray().Select(r => (string)r!).Where(r => r is "collect" or "view"));
+    }
+
+    [DbTheory]
+    public async Task Api_clients_send_and_collect_but_never_decide(DatabaseKind kind)
+    {
+        await using var server = await WindfangFixture.StartAsync(kind);
+        var role = await RoleAsync(server, "Alles");
+        var route = await server.CreateRouteAsync(officeDecides: true);
+        await server.GrantAsync(route, role, Enum.GetValues<RouteRight>());
+        foreach (var (side, rights) in new[] { (Side.Office, new[] { RouteRight.Send, RouteRight.View }), (Side.Plant, [RouteRight.Collect, RouteRight.View]) })
+        {
+            var client = (await server.Get<ApiClientService>().CreateAsync(server.System, new ApiClientInput { Name = $"Programm {side}", Side = side, RoleIds = new Optional<IReadOnlyList<string>>([role], true) })).Client;
+            var access = (await server.Get<IAccessFactory>().ForApiClientAsync(client.Id))!;
+            Assert.Equal(rights, Enum.GetValues<RouteRight>().Where(r => access.HasOnRoute(route, r)));
+        }
+    }
+
+    [DbTheory]
+    public async Task Administrators_grant_rights_but_do_not_have_them(DatabaseKind kind)
+    {
+        await using var server = await WindfangFixture.StartAsync(kind);
+        var admin = await server.SignInAsync();
+        var route = await server.CreateRouteAsync();
+        Assert.Empty((await admin.GetAsync("/me").Ok())["routeRights"]!.AsArray());
+        var sender = await server.BuiltInRoleAsync(BuiltInRoles.Sender);
+        var answer = await admin.PutAsync($"/routes/{route}/roles", new { roles = new[] { new { roleId = sender, rights = new[] { "send", "send" } } } }).Ok();
+        Assert.Equal(["send"], answer["items"]!.AsArray().Single(r => (string)r!["roleId"]! == sender)!["rights"]!.AsArray().Select(r => (string)r!));
+        Assert.Equal(BuiltInRoles.All.Count, answer["items"]!.AsArray().Count);
+        var entry = (await admin.GetAsync("/audit?filter.action=route.rightsChanged").Ok())["items"]![0]!;
+        Assert.Equal(("route", route, "Sender"), ((string)entry["target"]!["type"]!, (string)entry["target"]!["id"]!, (string)entry["details"]!["role"]!));
+        Assert.Equal(route, (string)(await admin.GetAsync($"/roles/{sender}").Ok())["routes"]![0]!["routeId"]!);
+
+        await admin.GetAsync("/routes/fehlt/roles").Fails(CommonErrors.NotFound);
+        await admin.PutAsync($"/routes/{route}/roles", new { roles = new[] { new { roleId = "fehlt", rights = new[] { "send" } } } }).Fails(CommonErrors.Invalid);
+        await admin.PutAsync($"/routes/{route}/roles", new { }).Fails(CommonErrors.Invalid);
+        await admin.PutAsync($"/routes/{route}/roles", new { roles = new[] { new { roleId = sender, rights = Array.Empty<string>() } } }).Ok();
+        Assert.Empty((await admin.GetAsync($"/roles/{sender}").Ok())["routes"]!.AsArray());
+    }
+
+    [DbTheory]
+    public async Task Others_grant_only_what_they_have_themselves(DatabaseKind kind)
+    {
+        await using var server = await WindfangFixture.StartAsync(kind);
+        var route = await server.CreateRouteAsync();
+        var approver = await server.BuiltInRoleAsync(BuiltInRoles.Approver);
+        await server.GrantAsync(route, approver, RouteRight.Approve);
+        var keeper = await server.SignInWithAsync(Permissions.RoutesManage, Permissions.UsersManage);
+        var refused = await keeper.PutAsync($"/routes/{route}/roles", new { roles = new[] { new { roleId = approver, rights = new[] { "approve", "collect" } } } }).Fails(SecurityErrors.CannotGrant);
+        Assert.Equal(["route.collect"], refused["error"]!["args"]!["permissions"]!.AsArray().Select(p => (string)p!));
+        await keeper.PutAsync($"/routes/{route}/roles", new { roles = new[] { new { roleId = approver, rights = Array.Empty<string>() } } }).Ok(); // nehmen darf er
+        await server.GrantAsync(route, approver, RouteRight.Approve);
+        // Auch nicht auf dem Umweg über die Rolle eines Kontos.
+        await keeper.PostAsync("/users", new { userName = "neu", password = WindfangFixture.Password, sides = new[] { "management" }, roleIds = new[] { approver } }).Fails(SecurityErrors.CannotGrant);
+    }
+
+    [DbTheory]
+    public async Task Changes_and_deputies_take_effect_at_once(DatabaseKind kind)
+    {
+        await using var server = await WindfangFixture.StartAsync(kind);
+        var approver = await server.BuiltInRoleAsync(BuiltInRoles.Approver);
+        var (route, other) = (await server.CreateRouteAsync(), await server.CreateRouteAsync("Andere"));
+        var frank = await server.CreatePersonAsync("frank", [Side.Plant], approver);
+        var petra = await server.CreatePersonAsync("petra", [Side.Office, Side.Plant]);
+        var browser = await server.SignInAsync("petra", side: Side.Plant);
+        async Task<IReadOnlyList<string>> RightsAsync() => [.. (await browser.GetAsync("/me").Ok())["routeRights"]!.AsArray().Select(r => (string)r!)];
+        Assert.Empty(await RightsAsync());
+        await server.GrantAsync(route, approver, RouteRight.Approve, RouteRight.View);
+
+        var now = server.Time.GetUtcNow();
+        await server.Db.WriteAsync(async tx =>
+        {
+            await tx.ExecuteAsync("INSERT INTO approval_deputies (id, person_id, deputy_id, starts_at, ends_at, created_at, created_by) VALUES ('d1', @person, @deputy, @from, @until, @now, '')",
+                new { person = frank.Id, deputy = petra.Id, from = now.AddHours(1), until = now.AddHours(3), now });
+            await server.Get<IRouteRights>().ChangedAsync(tx);
+        });
+        Assert.Empty(await RightsAsync()); // beginnt erst
+        server.Time.Advance(TimeSpan.FromMinutes(61));
+        await browser.PostAsync("/session", new { userName = "petra", password = WindfangFixture.Password }).Ok();
+        Assert.Equal(["approve"], await RightsAsync()); // nur das Freigeben, nicht das Lesen
+        var access = (await server.Get<IAccessFactory>().ForUserAsync(petra.Id, Side.Plant))!;
+        Assert.Equal((true, false), (access.HasOnRoute(route, RouteRight.Approve), access.HasOnRoute(other, RouteRight.Approve)));
+        Assert.Equal([frank.Id], access.DeputyFor(route).Select(p => p.Id));
+        Assert.False((await server.Get<IAccessFactory>().ForUserAsync(petra.Id, Side.Office))!.HasOnRoute(route, RouteRight.Approve));
+        await server.GrantAsync(route, approver); // verliert der Vertretene das Recht, verliert es die Vertretung mit
+        Assert.Empty(await RightsAsync());
+        await server.GrantAsync(route, approver, RouteRight.Approve);
+        Assert.Equal(["approve"], await RightsAsync());
+        server.Time.Advance(TimeSpan.FromHours(2));
+        Assert.False((await server.Get<IAccessFactory>().ForUserAsync(petra.Id, Side.Plant))!.HasOnRoute(route, RouteRight.Approve)); // vorbei
+    }
+
+    [DbTheory]
+    public async Task Holders_are_those_who_can_really_use_the_right(DatabaseKind kind)
+    {
+        await using var server = await WindfangFixture.StartAsync(kind);
+        var approver = await server.BuiltInRoleAsync(BuiltInRoles.Approver);
+        var route = await server.CreateRouteAsync();
+        await server.GrantAsync(route, approver, RouteRight.Approve);
+        await server.CreatePersonAsync("anlage", [Side.Plant], approver);
+        await server.CreatePersonAsync("buero", [Side.Office], approver); // dort lässt die Strecke nicht entscheiden
+        var locked = await server.CreatePersonAsync("gesperrt", [Side.Plant], approver);
+        await server.Get<UserService>().BulkAsync(server.System, "lock", [locked.Id]);
+        var member = await server.CreatePersonAsync("gruppe", [Side.Plant]);
+        await server.Get<GroupService>().CreateAsync(server.System, new GroupInput { Name = "Schicht", MemberIds = new Optional<IReadOnlyList<string>>([member.Id], true), RoleIds = new Optional<IReadOnlyList<string>>([approver], true) });
+        Task<IReadOnlyList<PrincipalInfo>> Holders(RouteRight right) => server.Db.ReadAsync(r => server.Get<IRouteRights>().HoldersAsync(r, route, right));
+        Assert.Equal(["anlage", "gruppe"], (await Holders(RouteRight.Approve)).Select(p => p.Detail));
+        Assert.Empty(await Holders(RouteRight.Send));
+        var officeRoute = await server.CreateRouteAsync("Offen", officeDecides: true);
+        await server.GrantAsync(officeRoute, approver, RouteRight.Approve);
+        Assert.Equal(3, (await server.Db.ReadAsync(r => server.Get<IRouteRights>().HoldersAsync(r, officeRoute, RouteRight.Approve))).Count);
+    }
+
+    private static async Task<string> RoleAsync(WindfangFixture server, string name) => (await server.Get<RoleService>().CreateAsync(server.System, new RoleInput { Name = name })).Id;
+}

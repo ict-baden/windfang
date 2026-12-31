@@ -1,0 +1,49 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Nach dem Auspacken: Dienst einschalten und starten, nach einer Aktualisierung neu starten. Dieselben Schritte wie von debhelper.
+set -e
+
+unit=ictbaden-windfang.service
+data=/var/lib/ictbaden/windfang
+
+case "$1" in
+    configure|abort-upgrade|abort-deconfigure|abort-remove) ;;
+    *) exit 0 ;;
+esac
+
+deb-systemd-helper unmask "$unit" >/dev/null || true
+# Beim ersten Mal einschalten; hat jemand den Dienst später abgeschaltet, bleibt er es
+if deb-systemd-helper --quiet was-enabled "$unit"; then
+    deb-systemd-helper enable "$unit" >/dev/null || true
+else
+    deb-systemd-helper update-state "$unit" >/dev/null || true
+fi
+
+if [ -f "/etc/systemd/system/$unit" ] && [ ! -L "/etc/systemd/system/$unit" ]; then
+    echo "Note: /etc/systemd/system/$unit from an earlier installation by hand is used instead of the unit of this package."
+    echo "      To use the one of the package: sudo rm /etc/systemd/system/$unit && sudo systemctl daemon-reload"
+fi
+
+if [ ! -d /run/systemd/system ]; then
+    echo "Windfang is installed. It starts with the next start of the system."
+    exit 0
+fi
+
+systemctl --system daemon-reload >/dev/null || true
+if [ -n "$2" ]; then
+    # Kann dauern: Nach einer Aktualisierung sichert der Server zuerst die Datenbank und passt sie an
+    deb-systemd-invoke restart "$unit" >/dev/null || true
+else
+    deb-systemd-invoke start "$unit" >/dev/null || true
+fi
+
+if ! systemctl --quiet is-active "$unit"; then
+    echo "Windfang is installed but not running. Start:    sudo systemctl start ictbaden-windfang"
+    echo "                                     Messages: sudo journalctl -u ictbaden-windfang"
+elif [ -f "$data/einrichtungscode.txt" ]; then
+    echo "Windfang is running. Open http://127.0.0.1:9340 on this computer and enter the setup code:"
+    echo "  sudo cat $data/einrichtungscode.txt"
+    echo "From another computer: ssh -L 9340:127.0.0.1:9340 <this server>, then open the same address there."
+else
+    echo "Windfang is running."
+fi

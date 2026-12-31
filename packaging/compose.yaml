@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: MIT
+# Beispiel: Windfang mit PostgreSQL. Zuerst .env neben diese Datei legen:
+#   WINDFANG_DB_PASSWORD=…     langes Zufallskennwort aus Buchstaben und Ziffern, z. B. aus „openssl rand -hex 24“
+#   WINDFANG_ACCESS_NAMES=…    Namen, unter denen Büro und Anlage den Server erreichen, getrennt durch ; z. B. schleuse.werk.example
+# Dann: docker compose -f packaging/compose.yaml up -d
+# Einrichtungscode: docker compose -f packaging/compose.yaml logs windfang
+# ClamAV dazu: packaging/clamav/compose.clamav.yaml
+name: windfang
+
+services:
+  windfang:
+    image: ghcr.io/ict-baden/windfang:1.0
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      WINDFANG_DATABASE_KIND: postgresql
+      WINDFANG_DATABASE_CONNECTION_STRING: "Host=db;Database=windfang;Username=windfang;Password=${WINDFANG_DB_PASSWORD:?in .env setzen}"
+      # Hinter einem Reverse Proxy: dessen Adresse, damit X-Forwarded-… gilt. Nur die eine Adresse (im Netz des Proxys fest vergeben), nie das
+      # ganze Netz: Jeder Rechner und Container darin könnte sich sonst als beliebige Adresse ausgeben.
+      # WINDFANG_TRUSTED_PROXIES: 172.30.0.2
+      # Dafür stellt Windfang selbst ein Zertifikat aus und öffnet Büro- und Anlagenseite. Leer = im Browser eintragen.
+      WINDFANG_ACCESS_NAMES: ${WINDFANG_ACCESS_NAMES:-}
+      # Weitere Namen, unter denen der Server angesprochen wird, z. B. von der Überwachung im selben Netz
+      # WINDFANG_ALLOWED_HOSTS: windfang
+    ports:
+      # Nur dieser Rechner. Für andere Rechner HTTPS über einen Reverse Proxy oder ein eigenes Zertifikat, siehe docs/installation.md
+      - "127.0.0.1:9340:9340"
+      # Büro und Anlage. Welches Netz welchen Port erreicht, regelt die Firewall, siehe docs/installation.md. Achtung: Ports von Docker gehen an
+      # ufw und firewalld des Rechners vorbei; hat er mehrere Adressen, hier die richtige davorschreiben, z. B. "10.20.0.5:9342:9342".
+      - "9341:9341"
+      - "9342:9342"
+    volumes:
+      # Enthält den Hauptschlüssel „schluessel“ und den Tresor mit den verschlüsselten Dateien. Den Schlüssel getrennt von der Datenbank sichern.
+      - daten:/var/lib/ictbaden/windfang
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: windfang
+      POSTGRES_DB: windfang
+      POSTGRES_PASSWORD: ${WINDFANG_DB_PASSWORD:?in .env setzen}
+      # Namen in Listen nach Sprachregeln statt nach Bytes sortieren
+      POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=und
+    volumes:
+      - datenbank:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U windfang -d windfang"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  daten:
+  datenbank:

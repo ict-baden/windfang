@@ -1,0 +1,13 @@
+{
+  "vault.chunkCorrupt": "Une partie du fichier est arrivée endommagée et doit être renvoyée.",
+  "vault.corrupt": "Le fichier stocké est endommagé ou a été modifié. Il n’est pas remis.",
+  "vault.diskFull": "Espace insuffisant sur le serveur : {needed, number} Mo nécessaires, {free, number} Mo libres.",
+  "vault.erased": "Le contenu a été supprimé. La somme de contrôle, les constats et les décisions restent.",
+  "vault.folderUnavailable": "Le serveur n’accède pas au dossier de son coffre.",
+  "vault.incomplete": "Le fichier n’est pas encore entièrement arrivé.",
+  "vault.notice.folderMissing": "Le dossier du coffre est introuvable : {folder}. Tant qu’il manque, rien ne peut être déposé, contrôlé ou retiré. Le lecteur est-il connecté ?",
+  "vault.notice.full": "Le coffre est presque plein et refuse les nouveaux fichiers. Il reste {megabytes, number} Mo.",
+  "vault.notice.otherKey": "Les fichiers du coffre ont été chiffrés avec une autre clé principale et sont illisibles. Remettez le bon fichier « schluessel » dans le dossier de données.",
+  "vault.offsetMismatch": "L’envoi reprend à une autre position ({expected}).",
+  "vault.tooMuch": "Il est arrivé plus que prévu."
+}

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 32 32">
+  <!-- App-Icon von Windfang: Raster 32×32, Fläche 28×28 ab (2,2), Eckenradius 7, Verlauf von oben nach unten #7BB32E → #2F7D4F,
+       weißes Symbol: zwei offene Türblätter mit einem Blatt Papier dazwischen. Strichstärke 2,2, runde Enden, drei Formen.
+       docs/assets/logo.svg und src/Windfang/wwwroot/favicon.svg sind gleich; appIcon() in ui/icons.js zeichnet dasselbe. -->
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7BB32E"/>
+      <stop offset="1" stop-color="#2F7D4F"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="28" height="28" rx="7" fill="url(#g)"/>
+  <g fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6.9 7.4 10.9 10v12L6.9 24.6ZM25.1 7.4 21.1 10v12l4 2.6Z" fill="#fff" fill-opacity="0.35"/>
+  </g>
+  <path d="M14 11.4h2.8l1.7 1.7v6.7a.8.8 0 0 1-.8.8H14a.8.8 0 0 1-.8-.8v-7.6a.8.8 0 0 1 .8-.8Z" fill="#fff"/>
+</svg>

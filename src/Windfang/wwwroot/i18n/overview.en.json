@@ -1,0 +1,22 @@
+{
+  "overview.arrived": "Recently arrived",
+  "overview.arrived.none": "Nothing has arrived yet.",
+  "overview.first": "Two doors, never both open",
+  "overview.first.scene": "The door is open. The first parcel can come.",
+  "overview.first.send": "Files go in on one side, get checked in the middle and come out on the other. Try it with a small file.",
+  "overview.first.text": "Files go in on one side, get checked in the middle and come out on the other. As soon as one is on its way, you will see it here.",
+  "overview.hello.day": "Hello, {name}",
+  "overview.hello.evening": "Good evening, {name}",
+  "overview.hello.morning": "Good morning, {name}",
+  "overview.latest": "On its way just now",
+  "overview.latest.own": "Your latest shipment",
+  "overview.open": "See everything",
+  "overview.picks": "Show another shipment in the picture",
+  "overview.send": "Hand something in",
+  "overview.todo.approve": "Approve",
+  "overview.todo.collect": "Collect",
+  "overview.todo.draft": "Finish handing in",
+  "overview.todo.inspect": "Decide",
+  "overview.waiting": "Waiting for you",
+  "overview.waiting.none": "Nothing. You can put your feet up."
+}

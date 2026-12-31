@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: MIT
+using IctBaden.Inspection.Sealing;
+using Microsoft.Extensions.Logging;
+using Windfang.Core.Operations;
+
+namespace Windfang.Core.Vault;
+
+/// <summary>Grenzen des Tresors; Tests setzen eigene.</summary>
+internal sealed record VaultLimits
+{
+    /// <summary>So viel bleibt auf dem Datenträger immer frei; reicht es nicht, beginnt kein Upload.</summary>
+    public long Reserve { get; init; } = 1024L * 1024 * 1024;
+
+    /// <summary>Ersetzt die Frage nach dem freien Platz.</summary>
+    public Func<long?>? FreeBytes { get; init; }
+
+    /// <summary>So lange bleibt die Datei eines Uploads zwischen zwei Stücken offen. Danach geht es weiter wie nach einem Neustart.</summary>
+    public TimeSpan KeepOpen { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>So viele Uploads bleiben höchstens zugleich offen.</summary>
+    public int MaxOpen { get; init; } = 64;
+
+    /// <summary>
+    /// Dateien, die die Datenbank nicht kennt, bleiben so lange liegen. Sie entstehen, wenn eine ältere Sicherung zurückgespielt wird; bis dahin lässt sich das noch rückgängig machen.
+    /// </summary>
+    public TimeSpan KeepUnknown { get; init; } = TimeSpan.FromDays(30);
+}
+
+/// <summary>
+/// Dateien des Tresors auf der Platte. Eine Datei heißt wie ihr Inhalt in der Datenbank: eine Zufallszahl, aus der weder Name noch Zeit noch Absender hervorgeht. Was darin steht, ist mit
+/// einem eigenen Schlüssel verschlüsselt.
+/// </summary>
+internal sealed class VaultFiles(WindfangOptions options, DataFolder data, VaultLimits limits, ILogger<VaultFiles> log)
+{
+    private const string Extension = ".tresor";
+
+    /// <summary>Ordner.</summary>
+    public string Folder { get; } = data.Path(options.VaultFolder);
+
+    /// <summary>Der Ordner ist da.</summary>
+    public bool IsAvailable => Directory.Exists(Folder);
+
+    /// <summary>Neue Kennung: 128 Bit Zufall.</summary>
+    public static string NewId() => Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+
+    /// <summary>Ort einer Datei. Die Kennung kommt aus der Datenbank; geprüft wird sie trotzdem, weil daraus ein Pfad wird.</summary>
+    public string PathOf(string blobId) => Ids.IsValid(blobId) ? Path.Combine(Folder, blobId + Extension) : throw new ArgumentException("Keine Kennung eines Inhalts.", nameof(blobId));
+
+    /// <summary>Legt den Ordner mit engen Rechten an.</summary>
+    public void Create() => data.CreateFolder(Folder);
+
+    /// <summary>Freier Platz auf dem Datenträger; <c>null</c>, wenn das Betriebssystem ihn nicht nennt (Netzlaufwerke).</summary>
+    public long? FreeBytes() => limits.FreeBytes is { } own ? own() : FoundationNotices.FreeBytes(Folder);
+
+    /// <summary>Kennungen aller Dateien, die zum Tresor gehören können, mit ihrer letzten Änderung. Fremdes bleibt unbeachtet.</summary>
+    public IEnumerable<(string Id, DateTimeOffset ChangedAt)> All() =>
+        new DirectoryInfo(Folder).EnumerateFiles("*" + Extension).Select(f => (Id: Path.GetFileNameWithoutExtension(f.Name), ChangedAt: new DateTimeOffset(f.LastWriteTimeUtc))).Where(f => Ids.IsValid(f.Id));
+
+    /// <summary>Löscht eine Datei. Gelingt es nicht, weil sie noch jemand liest, holt es <see cref="VaultCleanupTask"/> nach; ohne Schlüssel ist sie schon jetzt wertlos.</summary>
+    public bool Delete(string blobId)
+    {
+        try
+        {
+            File.Delete(PathOf(blobId));
+            return true;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.LogWarning("Eine Datei des Tresors ließ sich noch nicht löschen: {Message}", ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>Macht aus Fehlern des Dateisystems die Fehler des Moduls.</summary>
+    public ApiException Translate(Exception exception)
+    {
+        if (IsFull(exception)) return VaultErrors.DiskFull.With(("needed", limits.Reserve >> 20), ("free", (FreeBytes() ?? 0) >> 20));
+        return exception is SealBrokenException or FileNotFoundException && IsAvailable ? VaultErrors.Corrupt.Error() : VaultErrors.FolderUnavailable.Error();
+    }
+
+    /// <summary>Fehler, die von der Platte kommen und nicht vom Programm.</summary>
+    public static bool IsStorage(Exception exception) => exception is IOException or UnauthorizedAccessException;
+
+    private static bool IsFull(Exception exception) => exception is IOException && (OperatingSystem.IsWindows()
+        ? (exception.HResult & 0xFFFF) is 0x70 or 0x27 // ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL
+        : exception.HResult is 28 or 122); // ENOSPC, EDQUOT
+}

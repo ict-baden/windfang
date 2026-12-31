@@ -1,0 +1,20 @@
+{
+  "pickup.about": "Lo que está listo para este lado. Todo lo que ve está comprobado y aprobado.",
+  "pickup.again": "Recoger otra vez",
+  "pickup.all": "{count, plural, =2 {Recoger los dos archivos} other {Recoger los # archivos}}",
+  "pickup.earlier": "Ya recogidos",
+  "pickup.file": "Recoger solo {name}",
+  "pickup.files": "{count, plural, one {Archivo y suma de comprobación} other {# archivos y sumas de comprobación}}",
+  "pickup.from": "De {name} · {amount}",
+  "pickup.gone": "Ahora no se puede recoger. Estado: {state}.",
+  "pickup.left.days": "{count, plural, one {queda # día} other {quedan # días}}",
+  "pickup.left.hours": "{count, plural, one {queda # hora} other {quedan # horas}}",
+  "pickup.left.over": "plazo terminado",
+  "pickup.none": "Ahora no hay nada que recoger",
+  "pickup.none.text": "En cuanto se apruebe algo, aparecerá aquí por sí solo.",
+  "pickup.one": "Recoger",
+  "pickup.package": "Paquete para memoria USB",
+  "pickup.package.help": "El paquete está firmado. En un equipo sin conexión, «windfang verify» muestra si algo se ha modificado.",
+  "pickup.started": "El navegador está guardando el archivo.",
+  "pickup.started.many": "El navegador está guardando los archivos. Si pregunta por varios archivos, acepte."
+}

@@ -1,0 +1,22 @@
+{
+  "overview.arrived": "Llegados hace poco",
+  "overview.arrived.none": "Todavía no ha llegado nada.",
+  "overview.first": "Dos puertas, nunca las dos abiertas",
+  "overview.first.scene": "La puerta está abierta. Ya puede llegar el primer paquete.",
+  "overview.first.send": "Los archivos entran por un lado, se comprueban en el centro y se recogen en el otro. Pruébelo con un archivo pequeño.",
+  "overview.first.text": "Los archivos entran por un lado, se comprueban en el centro y se recogen en el otro. En cuanto haya un envío en camino, lo verá aquí.",
+  "overview.hello.day": "Hola, {name}",
+  "overview.hello.evening": "Buenas noches, {name}",
+  "overview.hello.morning": "Buenos días, {name}",
+  "overview.latest": "El último en camino",
+  "overview.latest.own": "Su envío más reciente",
+  "overview.open": "Verlo todo",
+  "overview.picks": "Mostrar otro envío en la imagen",
+  "overview.send": "Entregar algo",
+  "overview.todo.approve": "Aprobar",
+  "overview.todo.collect": "Recoger",
+  "overview.todo.draft": "Terminar la entrega",
+  "overview.todo.inspect": "Decidir",
+  "overview.waiting": "Le está esperando",
+  "overview.waiting.none": "Nada. Puede descansar."
+}

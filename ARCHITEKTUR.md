@@ -1,0 +1,394 @@
+# Architektur – Windfang (IT/OT-Dateischleuse)
+
+Ein Windfang ist der Raum zwischen zwei Türen: außen abgeben, innen abholen, nie direkter Durchzug. Untertitel: „Zwei Türen, nie beide offen.“ / „Two doors, never both open.“ Repo `ict-baden/windfang`, Image `ghcr.io/ict-baden/windfang`, Fehlercodes `WFG-nnnn`, Umgebungsvariablen `WINDFANG_*`.
+
+Windfang bringt Rezepte, Firmware und Dokumente kontrolliert vom Büronetz in ein Anlagennetz und zurück: hochladen, prüfen, freigeben, auf der anderen Seite abholen, alles im Protokoll. Der Server steht in der DMZ, wird von beiden Seiten nur angesprochen und verbindet sich nie selbst in die Anlage.
+
+Dieses Dokument ist der Vertrag für alle Teile. Weicht der Code ab, wird erst dieses Dokument geändert. Das Fundament stammt aus [Vorrat](https://github.com/ict-baden/vorrat), einzelne Regeln aus der [Setzerei](https://github.com/ict-baden/setzerei), beide von der ICT Baden GmbH und unter MIT.
+
+## 1. Entscheidungen
+
+| Thema | Entscheidung | Warum |
+|---|---|---|
+| Laufzeit, Daten | .NET 10, Kestrel; Windows x64, Linux x64/arm64, Container. SQLite als Vorgabe, PostgreSQL möglich | ein SQL-Text für beide |
+| Aufbau | **ein** Server in der OT-DMZ mit einem Netzanschluss dort | NIST SP 800-82r3 und BSI empfehlen Dienste in der DMZ statt direktem Verkehr [1][2] |
+| Zugänge | drei getrennte Anschlüsse: **Büro**, **Anlage**, **Verwaltung** | Welche Seite jemand benutzt, entscheidet der Anschluss, nie die Anfrage |
+| Richtung der Verbindung | beide Seiten rufen den Server, er ruft keine Seite | BSI: Aufbau idealerweise von der Zone mit höherem Schutzbedarf [2] |
+| Im Zweifel | Fehler, Zeitablauf, fehlender Scanner, unbekannte Antwort ergeben nie „sauber“ | ClamAV meldet in der Grundeinstellung auch bei erreichten Grenzen `OK` [3] |
+| Wortwahl | nie „sicher“ oder „virenfrei“, sondern „keine Auffälligkeiten nach diesen Regeln“ | Eine Prüfung beweist keine Harmlosigkeit |
+| Scanner | getrennte Programme, nichts wird mitgeliefert: ClamAV, Befehlszeile, ICAP. Defender als **experimentelles** Profil | ClamAV steht unter GPLv2; Windfang spricht nur mit dem laufenden Programm |
+| Datei | bleibt unverändert, SHA-256 von Eingang bis Abholung, Feld „Prüfsumme des Herstellers“ | Entschärfen (CDR) bräche Signaturen von Firmware (eigene Einschätzung) |
+| Ablage | jede Datei verschlüsselt mit eigenem Schlüssel und Zufallsnamen | Nichts startet versehentlich, der Virenschutz des Servers räumt nichts weg |
+| Prüf-Engine | eigenes Projekt ohne Web und Datenbank, Zerlegen in einem Hilfsprozess | auch für andere Programme nutzbar; ein Absturz trifft nur die eine Datei |
+| Freigabe | feste Abfolge, keine frei gestaltbaren Abläufe | Wer freigibt und wer nicht, muss man an der Strecke ablesen können |
+| Datenträger | Abholen auch als **signiertes Paket**, das `windfang verify` ohne Server prüft | Nutzen für getrennte Netze ohne zweiten Server; das Einlesen in einen zweiten Server kommt in 1.1 mit demselben Format |
+| Automatik | Befehle `send` und `fetch` auf Rechnern der jeweiligen Seite, keine Ordnerüberwachung im Server | ein Weg statt zwei, und der Server bleibt ohne Verbindung in die Anlage |
+| Fremdbibliotheken | zu denen des Fundaments kommt nur SharpCompress (MIT) für 7z, ausschließlich im Hilfsprozess und nur als Strom | Beim Entpacken auf Platte hatte es drei Pfadlücken [4] |
+| Ports | Verwaltung `127.0.0.1:9340`, Büro `https://*:9341`, Anlage `https://*:9342`, alle einstellbar | 9320 und 9330 benutzen Setzerei und Vorrat |
+
+**Firewall:** Büro → DMZ 9341, Anlage → DMZ 9342, Verwaltung nur von benannten Rechnern. DMZ → Anlage: nichts. DMZ → Büro: nur Anmeldedienst, Mail, Signaturen.
+
+## 2. Projekte
+
+```
+src/IctBaden.Inspection/   Prüf-Engine: Typ, Namen, Archive, Inhalte, Signaturen, Scanner, Hilfsprozess. Kein Bezug auf Core, Web oder Datenbank
+src/Windfang.Core/         Logik ohne ASP.NET: Daten, Module; benutzt IctBaden.Inspection
+src/Windfang/              Host: Endpunkte, drei Zugänge, Befehlszeile, wwwroot
+tests/IctBaden.Inspection.Tests/ · tests/Windfang.Tests/ · tests/ui/ · tests/e2e/
+```
+
+Die Prüf-Engine heißt nicht nach dem Produkt, weil auch andere Programme sie benutzen sollen. Sie liegt in diesem Repository und erscheint nicht auf NuGet.
+
+### Herkunft
+
+Daten, Anmeldung, Rechte, Systemverlauf, Betrieb, Host und Bausteine der Oberfläche stammen aus Vorrat und der Setzerei. Umgebaut wurden vor allem die Zugänge (drei gleichwertige Seiten statt eines Zugangs ohne Anmeldung) und `Security` (Seiten an Sitzung, Anmeldedienst und API-Zugang, Rechte je Strecke, erneute Anmeldung).
+
+### Module in `Windfang.Core`
+
+Gleichnamig in `src/Windfang/Api/<Modul>/`, `wwwroot/ui/pages/<modul>*.js` und `wwwroot/i18n/<modul>.<sprache>.json`.
+
+| Modul | Inhalt | Fehlercodes `WFG-` |
+|---|---|---|
+| `Data`, `Security`, `Audit`, `Operations` | Fundament | 1000, 7000 |
+| `Routes` | Strecken, Rechte je Strecke, eigene Dateitypen | 2000 |
+| `Vault` | verschlüsselte Ablage, Hochladen in Stücken, Lesen mit Position, Löschen | 3000 |
+| `Shipments` | Sendungen, Zustände, Zeitleiste, Abholung | 4000 |
+| `Inspection` | Warteschlange, Ablauf der Prüfung, Scanner und ihr Zustand, erneutes Prüfen | 5000 |
+| `Approval` | Freigeben, Ablehnen, Ausnahmen, Vertretung, Notfreigabe | 5500 |
+| `Package` | signiertes Paket, Begleitzettel | 6000 |
+| `Reports` | Nachweis, Kennzahlen, CSV und XLSX | 6500 |
+| `Demo` | Beispieldaten, nachgestellter Scanner | – |
+
+## 3. Prüf-Engine `IctBaden.Inspection`
+
+```csharp
+public interface IInspectionSource { long Length { get; } ValueTask<int> ReadAsync(long offset, Memory<byte> buffer, CancellationToken ct); }
+public enum Verdict { Allowed, Notice, Unchecked, Blocked }          // das Schlechteste gewinnt
+public sealed record Finding(string Id, Verdict Verdict, string Path, IReadOnlyDictionary<string, string> Values);
+public sealed record InspectionReport(Verdict Verdict, string? TypeId, IReadOnlyList<Finding> Findings, bool Complete, string RulesVersion);
+public interface IFileInspector { Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, CancellationToken ct); }
+
+public enum ScanOutcome { Clean, Infected, Unchecked }
+public sealed record ScanResult(ScanOutcome Outcome, string? Threat, string? Reason, bool Transient, string Scanner, string? EngineVersion, DateTimeOffset? SignaturesAt, string? SignatureStamp, TimeSpan Duration);
+public sealed record ScannerStatus(bool Ready, string? Reason, string? EngineVersion, DateTimeOffset? SignaturesAt, string? SignatureStamp);
+public interface IScanner { string Id { get; } int Parallel { get; } long? MaxBytes { get; }
+    Task<ScannerStatus> StatusAsync(CancellationToken ct); Task<ScanResult> ScanAsync(IInspectionSource content, CancellationToken ct); }
+```
+
+`Finding.Id` ist fest und nie wiederverwendet (`name.bidi`, `archive.appended`, `office.macros`); der Klartext steht in `findings.<sprache>.json`, der zu Gründen, Warnungen und falschen Einstellungen der Scanner in `scanner-reasons.<sprache>.json`. `Transient` trennt „Scanner gerade nicht da“ von „diese Datei ist nicht prüfbar“.
+
+### Schritte, billigste zuerst
+
+1. **Name:** Steuer- und Formatzeichen (deckt U+202E ab), verbotene und reservierte Windows-Namen, Punkt oder Leerzeichen am Ende, Überlänge: gesperrt. Gemischte Schriften und vollbreite Zeichen: Hinweis.
+2. **Echter Typ:** Kennbytes plus Strukturprobe für rund 60 Formate, selbst geschrieben. Widerspruch zur Endung: gesperrt. Skripte über Endung und Anfang gesperrt. Unbekannt: nicht prüfbar. Die erlaubten Typen einer Strecke (`AllowedTypes`) gelten auch für Dateien in Archiven: Wer CSV im ZIP will, erlaubt beide.
+3. **Archive:** ZIP mit eigener strenger Strukturprüfung **vor** `ZipArchive`: genau ein Ende, kein Präfix, kein Anhang, keine Überlappung, lokaler Kopf gleich Verzeichnis, Länge und CRC selbst gerechnet. `ZipArchive` in .NET 10 nahm in einer Probe angehängte Daten, falsche Prüfsummen und gelogene Längen ohne Fehler an. TAR und GZ mit Bordmitteln, 7z mit SharpCompress. RAR, CAB, ISO nur erkannt: nicht prüfbar. Verschlüsselt: nicht prüfbar.
+   - **Was Scanner stillschweigend übergehen, hält die Engine an, in jeder Ebene:** ZIP-Einträge mit anderen Verfahren als ungepackt, Deflate, Deflate64 und BZip2 sowie Einträge über `MaxEntryBytes` gelten als nicht prüfbar, abgeschnittene ZIPs sind gesperrt. ClamAV antwortet darauf `OK`. „Jede Ebene“ schließt TAR, GZ, 7z, Office-Teile, OLE-Objekte und PDF-Anhänge ein. Wo niemand hineinsieht (ZIP hinter einem Programm, Objekte in RTF, gespeicherte E-Mails), heißt es ebenfalls nicht prüfbar.
+4. **Inhalt:** Office (VBA, Excel-4-Makros, OLE, ActiveX, externe Ziele in `.rels`), PDF (aktive Inhalte, „Suche vollständig ja/nein“), XML ohne DTD, CSV (Kodierung, Spaltenzahl, Formelanfänge). Altes `.ppt`: immer „nicht prüfbar auf Makros“.
+5. **Signatur:** nur PE. Eigener Dateihash **und** `SignedCms`; `CheckSignature` allein meldete in der Probe auch bei veränderter Datei „ok“. Fünf Aussagen: unsigniert, verändert, gültig mit bekanntem Herausgeber, gültig mit unbekannter Kette, nicht prüfbar. Bekannt ist, wem der Rechner vertraut oder wessen Zertifikat die Strecke nennt (`TrustedCertificates`, SHA-256 des Signaturzertifikats oder einer ausstellenden Stelle).
+6. **Scanner:** alle Pflicht-Scanner bekommen die ganze Datei.
+
+Vorgaben, je Strecke einstellbar (Erfahrungswerte, keine Norm): Tiefe 5, 10.000 Einträge, 4 GB entpackt, Verhältnis 200:1 ab 100 MB, 10 Minuten. Grenze erreicht heißt gesperrt, nie „Rest übersprungen“.
+
+Eine Grenze ist anders: `MaxEntryBytes`, der größte einzelne Archiveintrag. Sie kommt nicht von der Strecke, sondern vor jeder Prüfung aus `ScannerLimits.Apply` (kleinste Höchstgröße der Pflicht-Scanner). Ein größerer Eintrag gilt als nicht prüfbar, wird aber wie alle anderen untersucht; das Archiv darf insgesamt mehr enthalten.
+
+### Hilfsprozess
+
+- Schritte 2 bis 5 laufen in `windfang inspect-worker`, je Datei ein Prozess. Er bekommt **keinen** Schlüssel, keinen Pfad und keine `WINDFANG_*`-Variablen: Der Server beantwortet über Standardeingabe und -ausgabe Leseanfragen „Position, Länge“. Der Rahmen ist längenbegrenzt.
+- Speichergrenze über `DOTNET_GCHeapHardLimit`, unter Windows dazu ein Job-Objekt. Zeitgrenze mit Beenden des Prozessbaums; unter Windows ist das der einzige Weg, denn das Lesen aus einer Leitung lässt sich dort nicht abbrechen. Absturz oder Zeitablauf: nicht prüfbar.
+- Verschachtelte Archive liegen bis 64 MB im Speicher, darüber in einer Zwischendatei mit Wegwerfschlüssel.
+- Andere Programme benutzen die Bibliothek mit eigenem Hilfsprogramm; dafür nimmt `IsolatedInspector` Pfad und Argumente entgegen.
+
+### Scanner
+
+| Weg | Sauber nur bei | Besonderheit |
+|---|---|---|
+| **ClamAV** (`clamd`, `INSTREAM`) | genau `stream: OK` **und** bestandenen Proben | Beim Senden zugleich lesen. `Heuristics.Limits.*` und `Heuristics.Encrypted.*`: nicht prüfbar. Obergrenze unter 2 GB |
+| **Befehlszeile** | ausdrücklich zugeordnetem Rückgabewert | Programm und Argumente als Liste, nie über eine Shell. Nur in der Konfigurationsdatei auf dem Server, nicht im Browser einstellbar |
+| **ICAP** (RESPMOD) | 204, oder 200 mit bytegleichem Rumpf, jeweils ohne Fundkopf | bewusst ohne Preview, sonst darf der Scanner nach den ersten Bytes abwinken [5] |
+| **Defender** (experimentell) | Code 0, laut WMI aktiv, Datei danach unverändert da | immer `-DisableRemediation`, nur ein Scan zugleich, Klartext kurz im Arbeitsordner. Code 0 allein kann „gefunden und bereinigt“ heißen [6] |
+
+- **Vier Proben** beim Start, nach jeder Änderung und täglich; ohne sie ist der Scanner nicht bereit und gibt nichts frei:
+  1. **Selbsttest:** EICAR muss gefunden werden.
+  2. **Harmlose Datei:** Ein kurzer Text muss durchgehen, sonst meldet der Scanner einfach alles.
+  3. **Grenzprobe:** ein ungepacktes ZIP in Höhe der Höchstgröße mit EICAR als letztem Eintrag. Der Fund beweist, dass er so große Dateien bis zum Ende liest.
+  4. **Überlaufprobe:** EICAR in 120 ineinander gepackten ZIPs. Jede Antwort außer „sauber“ besteht. Die Grenzprobe allein reicht nicht: ClamAV besteht sie in der Grundeinstellung und verschweigt trotzdem überschrittene Grenzen.
+- **ZIP-Verzeichnis:** Bevor ein Scanner eine ZIP-Datei bekommt, liest Windfang ihr Verzeichnis. Zu große, verschlüsselte oder ungewöhnlich gepackte Einträge und abgeschnittene Dateien heißen nicht geprüft, denn ClamAV sagt dazu auch mit `AlertExceedsMax yes` `OK`. Das gilt für die äußere Ebene; die inneren hält Schritt 3 an.
+- EICAR steht nirgends im Klartext, auch nicht als zusammengesetzte Konstante; es entsteht zur Laufzeit aus kodierten Bytes.
+- **Signaturalter:** warnen ab 3 Tagen, nicht bereit ab 7 Tagen, einstellbar. Bei ICAP ist das Alter nicht erkennbar, dort nur eine Warnung.
+- Mitgelieferte `clamd`-Vorgabe: `AlertExceedsMax yes`, `AlertEncrypted yes`, `StreamMaxLength` gleich `MaxFileSize`, nur Unix-Socket oder internes Netz.
+
+## 4. Daten
+
+| Tabelle | Wichtigste Spalten | Hinweis |
+|---|---|---|
+| `routes` | `id, name, description, from_side, to_side, approval, own_allowed, allow_unchecked, emergency_allowed, office_decides, policy, max_bytes, available_days, state` | `approval`: `always` (Vorgabe) oder `whenNotice`. `allow_unchecked`, `emergency_allowed` und `office_decides` (auch das Büro entscheidet) sind aus. `from_side` ≠ `to_side` |
+| `route_rights` | `route_id, role_id, granted` | `send`, `approve`, `inspect`, `collect`, `view`, `emergency` |
+| `file_types` | `id, name, extensions, magic, container, min_bytes, max_bytes` | eigene Typen ohne Programmieren, z. B. Projektdateien |
+| `vault_blobs` | `id, wrapped_key, size, sha256, state` | `state`: `uploading`, `sealed`, `erased` |
+| `vault_uploads` | `blob_id, owner, announced, received, touched_at` | angekündigter Platz zählt für alle mit |
+| `shipments` | `id, number, route_id, sender, subject, purpose, state, state_reason, state_since, manifest_sha256, submitted_at, expires_at, erase_at, version` | `number` ist eine laufende Zahl, angezeigt kurz und vorlesbar als `W-2041` |
+| `shipment_files` | `shipment_id, position, blob_id, name, size, sha256, vendor_sha256, type_id, verdict` | `name` ist nur Text, nie ein Pfad |
+| `shipment_events` | `shipment_id, at, actor, kind, args` | Zeitleiste, nur anfügen |
+| `inspections` | `id, shipment_id, shipment_file_id, run, cause, state, verdict, report, rules_version, started_at, finished_at, attempts, next_at` | jeder Lauf bleibt stehen; `state` und `next_at` sind die Warteschlange |
+| `inspection_scans` | `inspection_id, scanner, outcome, threat, reason, engine, signatures_at, signature_stamp` | |
+| `scanners` | `id, name, kind, settings, secret, required, enabled` | `secret` ist verschlüsselt (`AddSecretColumn`) |
+| `scanner_checks` | `scanner_id, at, ready, reason, self_test, limit_test, steps` | Proben und Zustandsabfragen; daraus folgt „bereit“ auch für `status` und andere Knoten |
+| `approval_decisions` | `shipment_id, decided_at, person, on_behalf_of, kind, reason, manifest_sha256, side, own` | nur anfügen. `on_behalf_of`: vertretene Person; `own`: eigene Sendung, nur mit `own_allowed`. `kind`: `approved`, `declined`, `exception`, `emergency`, `acknowledged` |
+| `approval_deputies` | `person_id, deputy_id, starts_at, ends_at` | |
+| `pickups` | `id, shipment_id, actor, address, started_at, form` | `form`: `files` oder `package` |
+| `pickup_files` | `pickup_id, file_id, bytes, complete, confirmed` | „vollständig gesendet“ und „vom Empfänger bestätigt“ sind zweierlei; bestätigen kann nur `fetch` |
+| `package_identity` | `public_key, fingerprint, secret` | Schlüsselpaar, mit dem Pakete signiert werden |
+
+`security_sessions`, `security_providers` und `security_api_clients` bekommen die Seite(n), für die sie gelten.
+
+### Zustände einer Sendung
+
+```
+draft → checking → awaitingApproval → available → collected
+            ├→ held      (nicht vollständig prüfbar)  → awaitingApproval · checking · declined
+            └→ rejected  (Fund oder Regelverstoß)     → checking
+awaitingApproval → declined · checking · held · expired
+awaitingApproval · available · held → recalled      held · available → expired
+available → held (erneute Prüfung ohne Ergebnis)    available · collected → rejected (späterer Fund)
+```
+
+Aus `checking` geht es immer erst nach `awaitingApproval`; ob daraus sofort `available` wird (`whenNotice`, Freigabe zusammen mit der Ausnahme), entscheidet allein das Modul `approval`. Alle erlaubten Übergänge stehen in `ShipmentTransitions`.
+
+- **Abschicken friert den Inhalt ein.** `manifest_sha256` umfasst Strecke, Absender, Betreff, Zweck und je Datei Name, Größe und SHA-256. Prüfung und Freigabe gelten genau dafür; jede Änderung ist eine neue Sendung.
+- **Nur `IShipmentFlow.MoveAsync` ändert den Zustand**, mit erwartetem Ausgangszustand und in derselben Transaktion wie Zeitleiste und Systemverlauf.
+- **`held` hat zwei Arten.** Technisch (Scanner fehlt, Signaturen veraltet, Zeitablauf): wird von selbst wiederholt und ist durch niemanden zu übergehen. Inhaltlich (verschlüsselt, unbekannter Typ, zu groß für den Scanner): eine Person mit `inspect` kann mit Begründung weitergeben, wenn die Strecke `allow_unchecked` erlaubt.
+- **`rejected` lässt niemand durch**, auch kein Administrator. Bei Fehlalarm wird die Ausnahme beim Scanner eingetragen oder die Regel der Strecke geändert, danach „Erneut prüfen“.
+- **Neue Signaturen:** Bereitliegendes wird im Hintergrund erneut geprüft. Wer früher abholt, löst die Prüfung aus und sieht das. Findet sich in schon Abgeholtem etwas, solange der Inhalt noch da ist, gehen Meldungen an Absender, Freigeber und Abholer.
+- **Fristen (Vorgaben):** entscheiden 30 Tage ab dem Abschicken, bereit 14 Tage (an der Strecke), Inhalt nach Abholung 30 Tage, verworfener Inhalt 7 Tage, unberührter Entwurf 7 Tage (Einstellung `shipments.retention`). Beim Löschen verschwindet zuerst der Schlüssel, dann die Datei; Prüfsumme, Befund und Entscheidungen bleiben.
+- **Nach dem Zurückspielen einer Sicherung** gehen offene Sendungen auf `held` und werden neu geprüft; fehlt ihr Inhalt, enden sie als `expired`. Neue Nummern beginnen beim nächsten vollen Tausend, damit keine schon gedruckte ein zweites Mal vorkommt.
+
+### Tresor
+
+- AES-256-GCM in Blöcken zu 64 KB, Schlüssel je Datei, verpackt mit dem Hauptschlüssel. **Zufälliger Nonce je Block**, denn beim Fortsetzen kann ein Block zweimal mit anderem Inhalt entstehen. Kennung, Blocknummer und Endmarke sind mit gesichert, Länge und SHA-256 stehen in der Datenbank.
+- Stücke von 16 MB (höchstens 64 MB) mit Position (`offset`) und eigener SHA-256 (Kopf `X-Content-SHA256`). Fortgesetzt wird nach dem letzten fest gespeicherten Stück; fiel der Server mitten im Neuschreiben eines angefangenen Blocks aus, an der Blockgrenze davor, auch nach Neuladen der Seite, wenn dieselbe Datei wieder gewählt wird.
+- Eigener Ordner `tresor/`, nur für das Dienstkonto. Unter 1 GB freiem Platz beginnt kein Upload.
+
+## 5. Drei Zugänge
+
+| | Büro 9341 | Anlage 9342 | Verwaltung 9340 |
+|---|---|---|---|
+| Abgeben | Strecken ab Büro | Strecken ab Anlage | nie |
+| Freigeben, Ausnahme | nur wenn die Strecke es erlaubt | Vorgabe | nie |
+| Abholen | Strecken zum Büro | Strecken zur Anlage | nie, auch nicht für Administratoren |
+| Strecken, Konten, Scanner, Protokoll | nein | nein | ja |
+
+- Jeder Endpunkt nennt Seite **und** Recht (`.On(Side.Office, Side.Plant).Require(…)`). Fehlt eines, startet der Server nicht (`EndpointCheck`). Jede Seite hat ein eigenes Routing, das nur ihre Endpunkte kennt; auf der falschen Seite gibt es deshalb 404 wie bei jeder unbekannten Adresse.
+- **Sitzungen gelten nur auf ihrer Seite.** Browser trennen Cookies nicht nach Port, deshalb trägt der Name des Cookies die Seite (`windfang_office`, `windfang_plant`, `windfang_management`), und die Sitzung in der Datenbank ebenso.
+- **Anmeldedienste gelten je Seite.** Ein übernommenes Büro-Verzeichnis öffnet so nicht die Anlagenseite. Lokale Konten bekommen ihre Seiten einzeln.
+- Die Dienste in Core prüfen die Seite über `IAccess.Side` noch einmal.
+- **Allgemeine Rechte gelten nur in der Verwaltung.** Auf Büro- und Anlagenseite zählen allein die Rechte an Strecken.
+- Büro und Anlage verlangen HTTPS, außer auf `127.0.0.1`: eigenes Zertifikat je Seite (`officeHttps`, `plantHttps`) oder die eigene Stelle mit Namensbeschränkung. Bis ein Zertifikat da ist, legt der Server dort auf; danach geht es ohne Neustart.
+
+## 6. Rollen und Rechte
+
+| Rolle | Darf |
+|---|---|
+| **Absender** | auf seinen Strecken abgeben, eigene Sendungen sehen und zurückziehen |
+| **Freigeber** | freigeben, ablehnen, Bereitliegendes zurückziehen, Vertretung eintragen |
+| **Prüfer** | über inhaltlich angehaltene Sendungen entscheiden, erneut prüfen lassen |
+| **Abholer** | Freigegebenes auf seiner Seite abholen |
+| **Betrachter** | Sendungen, Protokoll und Nachweis lesen, keine Inhalte |
+| **Administrator** | Strecken, Konten, Scanner, Betrieb |
+
+- **Administrator heißt nicht Zugriff auf Dateien.** Rechte an Strecken muss auch er ausdrücklich bekommen; das steht im Systemverlauf.
+- **Vier Augen:** Wer abgibt, gibt nicht frei. Ausnahme nur mit `own_allowed` je Strecke; Oberfläche und Nachweis nennen sie dauerhaft.
+- Entscheidet jemand über eine angehaltene Sendung und hat auch `approve`, gilt beides zusammen als Freigabe. Zwei Personen genügen also.
+- `whenNotice` überspringt die Freigabe nur, wenn jede Datei „erlaubt“ ist.
+- **Notfreigabe:** eigenes Recht, je Strecke einzuschalten, mit Begründung und erneuter Anmeldung. Sie ersetzt nur die Freigabe, **nie die Prüfung**. Alle Freigeber werden sofort benachrichtigt, und einer muss sie nachträglich zur Kenntnis nehmen.
+- **Vertretung:** Wer vertritt, darf an den Strecken der vertretenen Person freigeben, solange die Vertretung läuft. Beide Namen stehen an der Entscheidung.
+- API-Zugänge gehören zu genau einer Seite, können abgeben und abholen, nie freigeben.
+
+## 7. Schnittstellen der Module
+
+Den genauen Vertrag enthalten `Contracts.cs` und `Schema.cs` im Ordner des Moduls. Ein Modul ändert nur eigene Tabellen.
+
+| Modul | Schnittstelle | Kern |
+|---|---|---|
+| `Security` | `IAccess`, `IRouteRights`, `IReauthentication` | `Side`, `HasOnRoute`, `DeputyFor`; Rechte der Rollen an Strecken; erneutes Ausweisen |
+| `Routes` | `IRoutes` | `GetAsync`, `RequireAsync(session, access, routeId, right)` prüft Recht **und** Seite, `ForAsync(access, right)` |
+| `Vault` | `IVault` | `BeginAsync`, `AppendAsync`, `SealAsync` → SHA-256, `OpenForInspectionAsync(blobId)`, `OpenForPickupAsync(ReleaseTicket, fileId)`, `EraseAsync(tx, blobId)` |
+| `Shipments` | `IShipments`, `IShipmentFlow`, `IPickups` | lesen, abschicken, abholen, `MoveAsync(tx, id, from, to, actor, reason)` |
+| `Inspection` | `IInspections` | `EnqueueAsync(tx, shipmentId, cause)`, `IsCurrentAsync(session, shipmentId)`, `ScannersAsync` |
+| `Approval` | `IApprovals`, `IReleaseGate` | `InspectedAsync(tx, shipmentId)` nach jeder Prüfung; `CheckAsync(session, access, shipmentId)` → `ReleaseTicket` oder Grund |
+| `Package` | `IPackages` | `WriteAsync(ReleaseTicket, Stream)`, `IdentityAsync` |
+| `Reports` | `IEvidence` | Nachweis je Sendung und Zeitraum |
+
+**Der wichtigste Vertrag:** Einen `ReleaseTicket` kann nur `IReleaseGate` erzeugen (interner Konstruktor), und ohne ihn gibt der Tresor zum Abholen nichts heraus. Die Stelle prüft Zustand, Seite, Recht, Ablauf, gültige Freigabe für genau dieses Manifest und ob die Prüfung auf dem Stand der Signaturen ist.
+
+## 8. API unter `/api/v1`
+
+| Weg | Seite | Recht an der Strecke |
+|---|---|---|
+| `GET /info` (nennt die Seite), Anmeldung, Profil, `/me/confirmation` | alle | – |
+| `GET /routes/mine` | Büro, Anlage | – |
+| `POST /shipments` · `PUT`, `DELETE /shipments/{id}` (Entwurf) | Absenderseite | `send` |
+| `POST /shipments/{id}/files` · `PUT`, `DELETE /shipments/{id}/files/{n}` · `GET`, `PATCH /shipments/{id}/files/{n}/content?offset=` | Absenderseite | `send` |
+| `POST /shipments/{id}/submit` | Absenderseite | `send` |
+| `POST /shipments/{id}/recall` | Büro, Anlage | `send` (Eigenes) oder `approve` (Bereitliegendes) |
+| `GET /shipments`, `/shipments/{id}`, `/shipments/{id}/slip` | alle | nur Sichtbares |
+| `POST /shipments/{id}/approve` · `/decline` · `/emergency` · `/acknowledge` | laut Strecke | `approve`, `emergency` |
+| `POST /shipments/{id}/exception` · `/recheck` | laut Strecke | `inspect` |
+| `GET /approval`, `/approval/{id}` · `/approval/deputies` | laut Strecke | `approve`, `inspect`, `emergency` · `approve` |
+| `GET /package/identity` (Fingerabdruck für signierte Pakete) | alle | – |
+| `GET /pickup` | Empfängerseite | `collect` |
+| `GET /shipments/{id}/files/{n}/download` (mit `Range`, ETag = SHA-256) · `/package` | Empfängerseite | `collect` |
+| `POST /pickups/{id}/confirm` | Empfängerseite | `collect` |
+| `GET /vault` (Platz) | Verwaltung | allgemeines Recht `operations.system` |
+| `/routes`, `/routes/{id}/roles`, `/file-types`, `/file-types/suggest`, `/scanners`, `/scanners/{id}/test`, `/reports`, `/audit`, Fundament | Verwaltung | allgemeine Rechte |
+
+Fehlt eine Sichtberechtigung, heißt es 404. Heruntergeladen wird immer als `application/octet-stream` mit `Content-Disposition: attachment`.
+
+## 9. Oberfläche
+
+Bausteine nach `KIT.md`, fünf Sprachen, hell und dunkel, ab 360 px. Farbpaar Moosgrün `#7BB32E` → `#2F7D4F`. Icon: zwei offene Türblätter mit einem Blatt Papier dazwischen, weiß. Eine Leiste oben sagt immer, wo man ist: **Büroseite**, **Anlagenseite** oder **Verwaltung**.
+
+### Das Bild: der Windfang im Schnitt
+
+Ein Schnitt durch ein echtes kleines Gebäude, in Übersicht, Einzelansicht und auf der Webseite: links die Büroseite mit Fenster, Schreibtisch und Lampe, rechts die Halle mit Rohren, Kessel und Schaltschrank, dazwischen der Windfang mit **zwei Türen**. Darin steht das Paket auf einem Tisch unter einer Prüflampe, daneben ein Pult mit Stempel.
+
+| Zustand | Linke Tür | Im Windfang | Rechte Tür |
+|---|---|---|---|
+| Entwurf, Hochladen | offen | Paket wird hereingetragen, füllt sich mit dem Fortschritt | zu |
+| Prüfung | zu | Lichtstreifen wandert über das Paket, je Schritt ein Haken an der Wand | zu |
+| Wartet auf Freigabe | zu | Stempel liegt bereit, der Name steht am Pult | zu |
+| Bereit | zu | Paket trägt den Stempel | offen |
+| Abgeholt | zu | Tisch leer, Lieferschein bleibt am Haken | zu, Paket steht in der Halle |
+| Angehalten | zu | gelbes Band ums Paket, Grund darunter | zu |
+| Abgelehnt, Fund | zu | Paket im roten Kasten mit Schloss | zu |
+
+- **In keinem Bild sind beide Türen offen.** Ein Test geht alle Zustände durch und prüft das.
+- In der Gegenrichtung spiegelt sich die Bewegung, nicht das Gebäude: Büro bleibt links, Anlage rechts.
+- Ein Satz darunter sagt immer dasselbe in Worten: „Wartet seit 20 Minuten auf Freigabe durch die Schicht in Halle 2.“ Bei `prefers-reduced-motion` steht das Bild still.
+- Listen zeigen dieselbe Szene als kleinen Streifen: Tür, Paket, Tür.
+- Eine Datei: `ui/pages/windfang-scene.js` mit `windfangScene({ state, direction, progress, steps, labels })`, Farben in `windfang.css`.
+
+### Seiten
+
+| Seite | Zugang | Zweck |
+|---|---|---|
+| **Übersicht** | Büro, Anlage | große Szene der eigenen jüngsten Sendung, „Das wartet auf Sie“, zuletzt Angekommenes |
+| **Abgeben** | Büro, Anlage | eine Seite: Dateien hineinziehen, Strecke, Zweck, abschicken. Sagt vorher, was dort erlaubt ist |
+| **Sendungen** | alle | Liste mit Filtern. Einzelansicht mit Szene, Befund in ganzen Sätzen, Dateien mit SHA-256, Zeitleiste |
+| **Freigeben** | laut Strecke | links Wartendes, rechts alles für die Entscheidung: wer, wozu, was geprüft wurde und **was nicht**, Vergleich mit der Hersteller-Prüfsumme |
+| **Abholen** | Büro, Anlage | große Karten, ein Knopf, Prüfsumme, wahlweise Paket für den Datenträger. Mit Handschuhen am Touchpanel bedienbar |
+| **Begleitzettel** | alle | Druckansicht je Sendung |
+| **Strecken** | Verwaltung | Karte mit Büro und Anlage und den Strecken als Wegen; Assistent: Richtung, Erlaubtes, Freigabe, Personen |
+| **Scanner** | Verwaltung | je Scanner Zustand, Alter der Signaturen, „Jetzt testen“, letzte Selbsttests |
+| **Dateitypen** | Verwaltung | eigene Typen, „aus Beispieldatei vorschlagen“ |
+| **Nachweis** | Verwaltung | Zeitraum und Strecke, zum Drucken und Abzeichnen, CSV, XLSX |
+| Verwaltung | Verwaltung | Konten, Rollen, Anmeldedienste, Einstellungen, Sicherung, Systemverlauf (Fundament) |
+
+**Einrichtung:** Administrator → Adressen und Zertifikate → Scanner (weiter nur nach bestandenem Selbsttest oder mit klarer Warnung) → erste Strecke → Personen. Ohne bereiten Pflicht-Scanner wird keine Strecke aktiv.
+
+**Wörter:** Sendung, Strecke, abgeben, prüfen, freigeben, abholen, angehalten, abgelehnt, Begleitzettel. Dieselbe Sache bekommt in keiner Sprache ein zweites Wort.
+
+## 10. Demo
+
+`windfang --demo` öffnet alle drei Zugänge auf `127.0.0.1:9340` bis `9342`, schreibt nur in einen eigenen Ordner und verbindet sich mit nichts. Der Scanner ist nachgestellt und heißt überall „Demo-Scanner“; eigene Dateien lassen sich wirklich hochladen, prüfen und abholen.
+
+- Erfundenes Werk mit vier Strecken: Rezepte → Linie 2, Firmware → Anlagennetz, Unterlagen → Leitstand, Messdaten → Büro.
+- Etwa 60 Sendungen aus 90 Tagen, über die echten Dienste mit zurückgestellter Uhr angelegt. Jeder Zustand kommt vor: Firmware mit passender Prüfsumme, ein verschlüsseltes Archiv, ein Rezept mit falscher Endung, ein Fund, eine Notfreigabe in der Nachtschicht, eine laufende Prüfung.
+- Eine Person je Rolle, Zugangsdaten auf der Konsole. Namen in `demo.<sprache>.json`, keine echten Firmen oder Personen.
+
+## 11. Befehlszeile
+
+| Befehl | Zweck |
+|---|---|
+| `windfang` · `--demo` · `--data` · `--urls` · `--office-urls` · `--plant-urls` | Server |
+| `service install\|uninstall` · `backup` · `restore` · `audit verify` · `--info` · `--version` | Betrieb |
+| `status` | für die Überwachung, auch Scanner und Signaturalter |
+| `scanner test [name]` | Selbsttest und Grenzprobe |
+| `send <datei\|ordner> --server --route --reason [--wait] [--then move\|delete]` | abgeben. Eine Datei zählt erst, wenn sie ruht; `.part` wird übergangen |
+| `fetch --server --route --to <ordner> [--package]` | abholen: als `.part` schreiben, SHA-256 prüfen, umbenennen, bestätigen. Unter Windows bleibt das Internet-Kennzeichen, abschaltbar |
+| `verify <paket>` | signiertes Paket ohne Server prüfen, mit Fingerabdruck des Absenders |
+
+- API-Schlüssel nur aus Datei oder Umgebungsvariable, nie als Argument.
+- Exitcodes: 0 in Ordnung, 1 gescheitert, 2 falscher Aufruf. `status`: 3 Aufmerksamkeit, 4 ernst. `send --wait`: 5 angehalten, 6 abgelehnt.
+- SFTP: Anleitung mit dem OpenSSH des Betriebssystems und einem geplanten `send`.
+
+## 12. Pakete
+
+MSI und EXE für Windows x64, `tar.gz`, deb und rpm für Linux x64/arm64, Container für amd64/arm64, dazu `SHA256SUMS.txt`, Stückliste und Herkunftsnachweis. Dienst `ictbaden-windfang` unter Windows und Linux. Die Compose-Vorlage verweist auf das offizielle Bild `clamav/clamav`, Zweig 1.4 LTS, mit 4 GB Speicher in einem internen Netz und unserer `clamd`-Vorgabe. ClamAV selbst liefern wir nicht aus.
+
+## 13. Sicherheitsregeln
+
+1. **Im Zweifel nie durchlassen.** „Sauber“ entsteht nur aus einer ausdrücklich erkannten Antwort jedes Pflicht-Scanners. Leere Scannerliste, Ausnahme, Abbruch, Zeitablauf, unbekannter Text: nicht geprüft.
+2. Herausgeben kann nur, wer einen `ReleaseTicket` hat. Es gibt keinen zweiten Weg, auch nicht für Administratoren, Sicherung oder Fehlersuche.
+3. Dateinamen von außen werden nie zu Pfaden. Archive werden nie auf die Platte in ihre Pfade entpackt (kein `ExtractToDirectory`, kein `WriteToDirectory`).
+4. Alles von außen hat Grenzen für Größe, Tiefe, Zahl und Zeit, auch Antworten der Scanner und Nachrichten des Hilfsprozesses.
+5. Der Server verbindet sich nur zu eingetragenen Scannern, Anmeldediensten, Mailservern und Webhooks.
+6. Jede ändernde Aktion schreibt in derselben Transaktion in den verketteten Systemverlauf, ebenso jede begonnene Abholung.
+7. Protokolle und Fehlermeldungen enthalten nie Inhalte, Schlüssel oder Kennwörter.
+8. Programme für den Befehlszeilen-Scanner stehen nur in der Konfigurationsdatei.
+9. Tests sprechen nur Nachbauten auf `127.0.0.1` an. Im Repo liegt weder EICAR noch echte Schadsoftware.
+
+## 14. Grenzen von 1.0
+
+- Kein Entschärfen (CDR), keine Sandbox, kein DLP, keine mitgelieferten Scanner, keine mehrstufigen Freigabeketten, keine Gäste von außen, kein USB-Kiosk.
+- Ein Server, keine Hochverfügbarkeit. Kein Einlesen von Paketen in einen zweiten Server (1.1).
+- **ClamAV prüft nichts über 2 GB.** Solche Dateien werden angehalten, außer ein anderer Pflicht-Scanner schafft sie.
+- **Defender ist experimentell**, bis er unter `NT SERVICE\…` auf echtem Windows Server belegt ist. **ICAP** ist nach RFC 3507 gebaut; genannt wird nur, womit es wirklich getestet ist.
+- Projektdateien von Steuerungen: Der Behälter wird erkannt, der Inhalt nicht beurteilt. Präparierte Projekte können Lücken im Engineering-Programm ausnutzen.
+- „Signiert“ heißt Herkunft und Unverändertheit, nicht Harmlosigkeit. Sperrlisten werden ohne Internet nicht geprüft.
+- Der Hilfsprozess läuft unter demselben Konto wie der Server; er hat keine Schlüssel, ist aber keine vollwertige Sandbox.
+- Windfang ersetzt weder Firewall noch Datendiode. Wer Datenbank **und** Hauptschlüssel hat, kann das Protokoll fälschen.
+- Nicht in einer echten Anlage erprobt, Installationsdateien nicht signiert, keine Prüfung durch unabhängige Sicherheitsfachleute (Pentest).
+- **Normen:** Die Doku enthält eine Tabelle „Womit Windfang hilft“, vor allem BSI IND.3.2.A9 (Prüfung auf Schadsoftware, Anstoß durch die OT, Protokoll) [7]. Eine Aussage zur Konformität mit NIS2 oder IEC 62443 ist das nicht.
+
+## 15. Abnahme
+
+| Nr. | Kriterium |
+|---|---|
+| 1 | Build ohne Warnungen, alle Tests grün auf Windows und Linux, SQLite und PostgreSQL |
+| 2 | **10-GB-Datei:** hochladen, Server mittendrin hart beenden, fortsetzen, mit `Range` abholen, SHA-256 gleich. Speicher des Servers bleibt dabei unter 500 MB |
+| 3 | **Echtes ClamAV im Container:** EICAR roh, im ZIP, im 7z und hinter der Größengrenze wird nie als sauber gemeldet |
+| 4 | Ausfalltest: Scanner aus, hängend, mitten im Senden getrennt, veraltet, mit Unsinnsantwort. In keinem Fall wird etwas bereit |
+| 5 | Feindliche Dateien, im Test erzeugt: verkettetes ZIP, Präfix, Anhang, gelogene Länge, falsche CRC, Überlappung, `..` und `\`, TAR-Verknüpfung, tiefe Verschachtelung, U+202E, `docm` als `docx`, externe Vorlage, veränderte signierte EXE. Dazu Zufallsveränderungen ohne Absturz des Servers |
+| 6 | Alle Endpunkte × drei Seiten × alle Rollen: falsche Seite 404, ohne Recht nichts, Cookie der Büroseite wirkt auf der Anlagenseite nicht |
+| 7 | Niemand gibt Eigenes frei, auch kein Administrator und kein API-Zugang; Notfreigabe umgeht keine Prüfung |
+| 8 | Test über alle Zustände und Übergänge: Ohne gültige Prüfung und Freigabe gibt der Tresor nichts heraus |
+| 9 | Auf der Platte liegt nach allen Tests kein Klartext und kein Originalname |
+| 10 | Szene: nie beide Türen offen, in beiden Richtungen, hell, dunkel und ohne Bewegung lesbar |
+| 11 | Alle Seiten in fünf Sprachen ab 360 px ohne Überlauf, fehlende Texte oder Skriptfehler |
+| 12 | Dienst startet aus MSI, deb, rpm und Container; `verify` erkennt ein verändertes Paket |
+| 13 | Unabhängige Durchsicht mit Schwerpunkt Freigabestelle, Seiten und Zerleger; Blocker behoben |
+| 14 | Einrichtung nach Anleitung mit ClamAV gemessen; nur die gemessene Zeit steht in der Werbung |
+
+## 16. Arbeitspakete
+
+**Regel:** Jede Datei gehört genau einem Paket. Gemeinsame Dateien (`Contracts.cs` und `Schema.cs` aller Module, `Permissions.cs`, `ModuleCatalog.Order`, `ui/pages.js`, `ui/icons.js`, `docs/error-codes.md`, `THIRD-PARTY-NOTICES.txt`, Projektdateien) legt AP0 vollständig an. Änderungswünsche daran gehen an AP0, das bis zum Schluss zusammenführt.
+
+| Paket | Besitzt | Liefert | Braucht |
+|---|---|---|---|
+| **AP0 Fundament und Verträge** | gemeinsame Dateien, `Core/{Data,Security,Audit,Operations,Common,Hosting}`, `Windfang/Hosting`, `Api/{Security,Operations,Audit}`, `wwwroot/ui` ohne fachliche Seiten, `tests/Windfang.Tests/{Infrastructure,Fakes,Security,Hosting}` | drei Zugänge, Seite an Sitzung und Rechten, Rollen, erneute Anmeldung, alle Verträge und Tabellen, je Modul ein Nachbau im Speicher, leere Seiten und Sprachdateien | – |
+| **AP1 Dateiprüfung** | `IctBaden.Inspection/{Types,Names,Archives,Office,Pdf,Text,Signatures,Worker,Sealing}` samt Tests, `i18n/findings.*` | `IFileInspector`, Hilfsprozess, verschlüsselter Blockstrom mit Position | Abschnitt 3 |
+| **AP2 Scanner** | `IctBaden.Inspection/Scanners` samt Tests und Nachbauten, `packaging/clamav/`, `docs/scanners.md` | `IScanner` für vier Wege, Selbsttest, Grenzprobe | Abschnitt 3 |
+| **AP3 Tresor und Sendungen** | `Core/{Vault,Shipments}`, `Api/{Vault,Shipments}`, ihre Tests | Hochladen, Fortsetzen, Zustände, Zeitleiste, Teilabruf, Fristen | AP0, `Sealing` aus AP1 |
+| **AP4 Strecken und Prüfablauf** | `Core/{Routes,Inspection}`, `Api/{Routes,Inspection}`, `pages/{routes,scanners,filetypes}*.js`, deren `i18n` und Tests | Strecken mit Karte und Assistent, Warteschlange, erneutes Prüfen, Seiten für Scanner und Typen | AP0; Nachbauten für AP1, AP2, AP3 |
+| **AP5 Freigabe, Paket, Nachweis** | `Core/{Approval,Package,Reports}`, `Api/{Approval,Package,Reports}`, `pages/{approval,reports,slip}*.js`, deren `i18n` und Tests, `docs/package-format.md` | Freigabestelle mit `ReleaseTicket`, Vertretung, Notfreigabe, signiertes Paket, Begleitzettel, Nachweis | AP0; Nachbau für AP3 |
+| **AP6 Bild, Menschenseiten, Demo** | `pages/{overview,send,shipments,pickup,windfang-scene}*.js`, `windfang.css`, deren `i18n`, `Core/Demo`, `demo.*.json`, Icon und `docs/assets` | Szene, Übersicht, Abgeben, Sendungen, Abholen, Beispielwerk, Bildschirmfotos | AP0; bis AP3 bis AP5 stehen gegen die Nachbauten |
+| **AP7 Befehle, Pakete, Doku** | `Windfang/Commands`, `packaging/` ohne `clamav/`, `installer/`, `.github/`, `tests/{e2e,ui}`, `docs/` ohne die genannten Dateien, README, CHANGELOG | `send`, `fetch`, `verify`, Installationspakete, CI, Browsertests, Anleitung mit Firewallregeln | AP0; `verify` braucht das Format aus AP5 |
+
+**Reihenfolge**
+
+1. **AP0, AP1 und AP2 beginnen zugleich.** `IctBaden.Inspection/Contracts.cs` ist mit Abschnitt 3 festgelegt und gehört AP1.
+2. **AP3 bis AP7 beginnen, sobald AP0 baut** und die Nachbauten stehen.
+3. **Zusammenführen:** Nachbauten durch echte Module ersetzen, Abnahme 2 bis 8 am ganzen Server.
+4. Unabhängige Durchsicht, Behebung, Veröffentlichung.
+
+## Belege
+
+1. NIST SP 800-82r3, PDF-Seite 103: https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-82r3.pdf
+2. BSI ICS-Security-Kompendium 2.0, Seiten 27, 94, 97: https://www.bsi.bund.de/SharedDocs/Downloads/DE/BSI/ICS/ICS-Security_kompendium_pdf.pdf?__blob=publicationFile
+3. ClamAV, `scanners.c` und `clamd.conf.sample` (Zweig main): https://raw.githubusercontent.com/Cisco-Talos/clamav/main/etc/clamd.conf.sample · 2-GB-Grenze: https://manpages.debian.org/unstable/clamav-daemon/clamd.conf.5.en.html
+4. SharpCompress: https://github.com/advisories/GHSA-6c8g-7p36-r338
+5. RFC 3507, Abschnitte 4.5 und 4.6: https://www.rfc-editor.org/rfc/rfc3507.txt
+6. MpCmdRun: https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus
+7. IT-Grundschutz-Kompendium 2023, IND.3.2.A9, PDF-Seite 691: https://www.bsi.bund.de/SharedDocs/Downloads/DE/BSI/Grundschutz/IT-GS-Kompendium/IT_Grundschutz_Kompendium_Edition2023.pdf?__blob=publicationFile&v=4
+
+Eigene Festlegungen ohne Quelle: Ports, Fristen, Grenzwerte der Archive, Farbpaar, Zufalls-Nonce je Block, Leseanfragen statt Schlüssel im Hilfsprozess, Cookie-Name je Seite, Trennung von Administrator und Dateizugriff.

@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: MIT
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Please do not paste passwords, internal host names, IP addresses or customer data, and never attach a file that was blocked: this issue is public.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: From the About page or `--version`.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: Package
+      options: [Windows (msi), Windows (zip), Debian or Ubuntu (deb), Fedora or RHEL (rpm), Linux (tar.gz), Container, From source]
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+      placeholder: Windows Server 2025, Ubuntu 24.04, Docker
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Handing in, Checking files, Scanners, Approval, Picking up, Signed packages, Routes and rights, Reports, Users and sign-in, Commands send and fetch, Installation and operation, Other]
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. …
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual result
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: File and finding (if relevant)
+      description: Kind of file, its size, the program that made it, and the finding shown by Windfang. Please describe the file, do not attach it.
+  - type: textarea
+    id: log
+    attributes:
+      label: Message or excerpt from the log (anonymised)
+      render: text

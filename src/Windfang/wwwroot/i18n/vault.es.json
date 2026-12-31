@@ -1,0 +1,13 @@
+{
+  "vault.chunkCorrupt": "Una parte del archivo llegó dañada y debe enviarse de nuevo.",
+  "vault.corrupt": "El archivo almacenado está dañado o fue modificado. No se entrega.",
+  "vault.diskFull": "No hay espacio suficiente en el servidor: se necesitan {needed, number} MB y hay {free, number} MB libres.",
+  "vault.erased": "El contenido se ha eliminado. La suma de comprobación, los resultados y las decisiones permanecen.",
+  "vault.folderUnavailable": "El servidor no puede acceder a la carpeta de su cámara.",
+  "vault.incomplete": "El archivo aún no ha llegado completo.",
+  "vault.notice.folderMissing": "Falta la carpeta de la cámara: {folder}. Hasta que vuelva, no se puede entregar, comprobar ni recoger nada. ¿Está conectada la unidad?",
+  "vault.notice.full": "La cámara está casi llena y no admite archivos nuevos. Quedan {megabytes, number} MB libres.",
+  "vault.notice.otherKey": "Los archivos de la cámara se cifraron con otra clave maestra y no se pueden leer. Vuelva a poner el archivo «schluessel» correcto en la carpeta de datos.",
+  "vault.offsetMismatch": "La carga continúa en otra posición ({expected}).",
+  "vault.tooMuch": "Llegó más de lo anunciado."
+}

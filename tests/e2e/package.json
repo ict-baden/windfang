@@ -1,0 +1,9 @@
+{
+  "name": "windfang-e2e",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Browser tests of Windfang against the real server",
+  "scripts": { "test": "node --test" },
+  "devDependencies": { "playwright-core": "^1.55.0" }
+}

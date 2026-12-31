@@ -1,0 +1,15 @@
+{
+  "tasks.audit.verify": "Comprobar el registro de auditoría",
+  "tasks.data.content.cleanup": "Eliminar contenido que ya no se usa",
+  "tasks.data.optimize": "Optimizar la base de datos",
+  "tasks.operations.alerts.watch": "Vigilar el espacio de almacenamiento",
+  "tasks.operations.attempts.cleanup": "Eliminar anotaciones sobre trabajos interrumpidos",
+  "tasks.operations.backup": "Hacer copia de la base de datos",
+  "tasks.operations.messages.cleanup": "Eliminar eventos, alertas y correos antiguos",
+  "tasks.operations.notices.cleanup": "Eliminar avisos antiguos",
+  "tasks.security.accounts.inactive": "Bloquear cuentas no utilizadas",
+  "tasks.security.directory.sync": "Comparar cuentas con directorios",
+  "tasks.security.sessions.cleanup": "Eliminar sesiones caducadas",
+  "tasks.shipments.cleanup": "Cerrar envíos caducados y eliminar su contenido",
+  "tasks.vault.cleanup": "Quitar de la cámara los archivos eliminados"
+}

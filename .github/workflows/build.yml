@@ -1,0 +1,418 @@
+# SPDX-License-Identifier: MIT
+name: Build
+
+# Pushs auf main und Pull Requests: Servertests und Browsertests unter Linux. Reine Doku startet nichts.
+# Tags v* und „Run workflow“: dazu gleichzeitig die Tests unter Windows, die Pakete (MSI, deb, rpm und Archive) und der Container für beide
+# Architekturen. Jedes Paket wird eingerichtet, aktualisiert und wieder entfernt, und eine Datei geht mit einem echten ClamAV durch die ganze Schleuse.
+# Erst wenn bei einem Tag alles grün ist, legt der letzte Job das Abbild unter seiner Version ab und veröffentlicht den Release.
+# Die Tests sprechen nur mit 127.0.0.1. Einzige Ausnahme ist ClamAV selbst: Es holt sich in seinem Container die heutigen Signaturen.
+on:
+  push:
+    branches: [main]
+    tags: ['v*'] # Pfadfilter gelten für Tags nicht
+    paths: ['**', '!**.md', '!LICENSE', '!.github/ISSUE_TEMPLATE/**', 'docs/error-codes.md'] # diese Liste vergleichen die Tests
+  pull_request:
+    paths: ['**', '!**.md', '!LICENSE', '!.github/ISSUE_TEMPLATE/**', 'docs/error-codes.md'] # diese Liste vergleichen die Tests
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Ein neuer Push bricht den alten Lauf desselben Zweigs ab, Tags laufen immer zu Ende
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  test:
+    name: Linux – Servertests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: windfang
+          POSTGRES_PASSWORD: windfang-ci
+          # Sortierung nach ICU wie auf üblichen Servern, siehe tools/dev/postgres.ps1
+          POSTGRES_INITDB_ARGS: --locale-provider=icu --icu-locale=und
+        ports: ['127.0.0.1:5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U windfang" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # Früh merken, was sonst erst den fertigen Release aufhält
+      - name: Tag, Version und CHANGELOG passen zusammen
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python3 .github/scripts/release-notes.py "$TAG" > /dev/null
+      - name: Verweise der Anleitungen
+        run: python3 .github/scripts/links.py
+      - name: Oberfläche prüfen
+        run: node --test "tests/ui/*.test.mjs"
+      - name: Bauen
+        run: dotnet build Windfang.slnx -c Release
+      - name: Mehr Verbindungen für die parallelen Tests
+        env:
+          PGPASSWORD: windfang-ci
+        run: |
+          psql -h 127.0.0.1 -U windfang -d windfang -c "ALTER SYSTEM SET max_connections = 400"
+          docker restart "${{ job.services.postgres.id }}"
+          timeout 60 sh -c 'until pg_isready -h 127.0.0.1 -U windfang; do sleep 1; done'
+      - name: Servertests (SQLite und PostgreSQL)
+        timeout-minutes: 75
+        env:
+          WINDFANG_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Username=windfang;Password=windfang-ci;Database=windfang
+        run: dotnet test Windfang.slnx -c Release --no-build
+
+  browser:
+    name: Linux – Browsertests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+      - name: Bauen
+        run: dotnet build Windfang.slnx -c Release
+      - name: Browsertests gegen den echten Server
+        timeout-minutes: 45
+        working-directory: tests/e2e
+        env:
+          WINDFANG_E2E: required
+          WINDFANG_E2E_SHOTS: ${{ runner.temp }}/shots
+        run: |
+          npm ci --ignore-scripts
+          node --test "*.test.mjs"
+      - name: Bilder der Browsertests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browsertests
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 3
+
+  # Abnahme mit dem echten Scanner statt mit Nachbauten. Nicht bei jedem Push: Die Server für die Signaturen bremsen, wer zu oft fragt.
+  scanner:
+    name: Echtes ClamAV
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CLAMAV: docker.io/clamav/clamav:1.4 # wie in packaging/clamav/compose.clamav.yaml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # 3310 mit der Vorgabe von Windfang, 3311 mit der Grundeinstellung: Die muss Windfang ablehnen
+      - name: ClamAV starten
+        run: |
+          docker run --rm -v signaturen:/var/lib/clamav "$CLAMAV" sh -c "freshclam --stdout || echo 'Signaturen nicht aktualisiert, es gelten die aus dem Abbild'"
+          docker run -d --name clamav -e CLAMAV_NO_FRESHCLAMD=true -p 127.0.0.1:3310:3310 -v signaturen:/var/lib/clamav \
+            -v "$PWD/packaging/clamav/clamd.conf:/etc/clamav/clamd.conf:ro" "$CLAMAV"
+          docker run -d --name clamav-stock -e CLAMAV_NO_FRESHCLAMD=true -p 127.0.0.1:3311:3310 -v signaturen:/var/lib/clamav "$CLAMAV"
+          for port in 3310 3311; do
+            timeout 300 bash -c "until (exec 3<>/dev/tcp/127.0.0.1/$port && printf 'zPING\0' >&3 && read -r -d '' -t 5 answer <&3 && [ \"\$answer\" = PONG ]) 2>/dev/null; do sleep 2; done"
+          done
+      - name: Bauen
+        run: dotnet build Windfang.slnx -c Release
+      - name: Scanner gegen das echte clamd
+        env:
+          WINDFANG_TEST_CLAMD: tcp://127.0.0.1:3310
+          WINDFANG_TEST_CLAMD_STOCK: tcp://127.0.0.1:3311
+        run: dotnet test tests/IctBaden.Inspection.Tests -c Release --no-build --filter FullyQualifiedName~RealClamAv
+      - name: Abgeben, prüfen, freigeben, abholen
+        working-directory: tests/e2e
+        env:
+          WINDFANG_E2E: required
+          WINDFANG_E2E_CLAMD: tcp://127.0.0.1:3310
+        run: node --test transfer.test.mjs
+      - name: Meldungen von ClamAV
+        if: failure()
+        run: docker logs --tail 100 clamav; docker logs --tail 50 clamav-stock
+
+  windows:
+    name: Windows – Tests und win-x64
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Bauen
+        run: dotnet build Windfang.slnx -c Release
+      - name: Servertests (SQLite)
+        timeout-minutes: 60
+        run: dotnet test Windfang.slnx -c Release --no-build
+      # Die Bibliothek von SQLite liegt neben dem Programm: Ein Dienst soll nichts auspacken und daraus laden müssen (siehe packaging/linux/build.sh)
+      - name: Veröffentlichen
+        run: dotnet publish src/Windfang -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -o publish/win-x64
+      - name: Kurzprüfung
+        run: packaging/smoke.sh publish/win-x64/windfang.exe
+      - name: Packen (ZIP)
+        run: |
+          (cd publish/win-x64 && 7z a -tzip ../windfang-win-x64.zip .)
+      # Die ältere Fassung enthält dasselbe Programm; sie dient nur dazu, die Aktualisierung zu prüfen
+      - name: Packen (MSI)
+        run: |
+          dotnet build installer/Windfang.Installer.wixproj -c Release -p:ProductVersion=0.0.1 -o publish/alt
+          dotnet build installer/Windfang.Installer.wixproj -c Release -o publish/msi
+          mv publish/msi/windfang-win-x64.msi publish/
+      - name: MSI prüfen
+        timeout-minutes: 20
+        shell: pwsh
+        run: installer/test.ps1 -Old publish/alt/windfang-win-x64.msi -New publish/windfang-win-x64.msi
+      - name: Protokolle der Installation
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msi-protokolle
+          path: ${{ runner.temp }}/msi-*.log
+          if-no-files-found: ignore
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windfang-win-x64
+          path: |
+            publish/windfang-win-x64.msi
+            publish/windfang-win-x64.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    name: Linux – Pakete x64 und arm64
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Veröffentlichen und packen
+        run: |
+          for arch in x64 arm64; do
+            dir=publish/linux-$arch/windfang
+            dotnet publish src/Windfang -c Release -r "linux-$arch" --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -o "$dir"
+            packaging/linux/build.sh "$arch" "$dir" publish
+            cp packaging/ictbaden-windfang.service "$dir/"
+            chmod 755 "$dir/windfang"
+            tar -C "publish/linux-$arch" --owner=0 --group=0 -czf "publish/windfang-linux-$arch.tar.gz" windfang
+          done
+      - name: Skripte prüfen
+        run: |
+          shellcheck packaging/*.sh packaging/linux/*.sh packaging/linux/deb/*
+          shellcheck --shell=sh packaging/linux/rpm/*
+      - name: Kurzprüfung (x64) und systemd-Einheit
+        run: |
+          packaging/smoke.sh publish/linux-x64/windfang/windfang
+          sudo mkdir -p /opt/ictbaden
+          sudo tar -xzf publish/windfang-linux-x64.tar.gz -C /opt/ictbaden
+          systemd-analyze verify packaging/ictbaden-windfang.service
+      - name: Stückliste (SBOM)
+        run: packaging/sbom.sh publish/windfang-sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windfang-linux
+          path: |
+            publish/windfang-linux-*.tar.gz
+            publish/windfang-linux-*.deb
+            publish/windfang-linux-*.rpm
+            publish/windfang-sbom.cdx.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  # Jedes Paket in den Distributionen, die docs/installation.md nennt: einrichten, aktualisieren, entfernen, Daten behalten. Dazu das Archiv mit
+  # „service install“, Sicherung, Zurückspielen und eigenem Konto.
+  packages:
+    name: Paket (${{ matrix.image }}, ${{ matrix.arch }})
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04, kind: deb, image: 'docker.io/library/debian:13' }
+          - { arch: x64, runner: ubuntu-24.04, kind: deb, image: 'docker.io/library/ubuntu:24.04' }
+          - { arch: x64, runner: ubuntu-24.04, kind: rpm, image: 'registry.fedoraproject.org/fedora:45' }
+          - { arch: x64, runner: ubuntu-24.04, kind: rpm, image: 'quay.io/centos/centos:stream10' } # RHEL-10-Familie
+          - { arch: arm64, runner: ubuntu-24.04-arm, kind: deb, image: 'docker.io/library/debian:13' }
+          - { arch: arm64, runner: ubuntu-24.04-arm, kind: deb, image: 'docker.io/library/ubuntu:24.04' }
+          - { arch: arm64, runner: ubuntu-24.04-arm, kind: rpm, image: 'registry.fedoraproject.org/fedora:45' }
+          - { arch: arm64, runner: ubuntu-24.04-arm, kind: rpm, image: 'quay.io/centos/centos:stream10' }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windfang-linux
+          path: publish
+      # Die ältere Fassung enthält dasselbe Programm; sie dient nur dazu, die Aktualisierung zu prüfen
+      - name: Paket prüfen
+        env:
+          PODMAN: sudo podman
+          ARCH: ${{ matrix.arch }}
+          KIND: ${{ matrix.kind }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          command -v podman >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q podman; }
+          tar -xzf "publish/windfang-linux-$ARCH.tar.gz" -C "$RUNNER_TEMP"
+          packaging/linux/build.sh "$ARCH" "$RUNNER_TEMP/windfang" "$RUNNER_TEMP/alt" 0.0.1
+          packaging/linux/test.sh "$IMAGE" "$RUNNER_TEMP/alt/windfang-linux-$ARCH.$KIND" "publish/windfang-linux-$ARCH.$KIND"
+      - name: Dienst aus dem Archiv prüfen
+        env:
+          PODMAN: sudo podman
+          ARCH: ${{ matrix.arch }}
+          IMAGE: ${{ matrix.image }}
+        run: packaging/service-test.sh "$IMAGE" "publish/windfang-linux-$ARCH.tar.gz"
+
+  # Jede Architektur wird auf einem eigenen Rechner gebaut und dort auch gestartet
+  container:
+    name: Container (${{ matrix.arch }})
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # Abbild ablegen, nur bei Tags
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Bauen
+        run: docker build -f packaging/Dockerfile --build-arg "REVISION=$GITHUB_SHA" -t windfang .
+      # Mit denselben Einschränkungen wie in packaging/compose.yaml
+      - name: Kurzprüfung
+        run: |
+          docker run -d --name windfang --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            -p 127.0.0.1:9340:9340 -p 127.0.0.1:9341:9341 -p 127.0.0.1:9342:9342 -e WINDFANG_ACCESS_NAMES=transfer.example.com windfang
+          packaging/smoke.sh --url http://127.0.0.1:9340 || { docker logs windfang; exit 1; }
+          curl -kfsS https://127.0.0.1:9341/api/v1/info | grep -q '"side":"office"'
+          curl -kfsS https://127.0.0.1:9342/api/v1/info | grep -q '"side":"plant"'
+          test "$(docker exec windfang id -u)" = 1654
+          timeout 90 sh -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" windfang)" = healthy ]; do sleep 2; done'
+          docker rm -f windfang
+      - name: Beispiele für compose prüfen
+        env:
+          WINDFANG_DB_PASSWORD: windfang-ci
+        run: |
+          docker compose -f packaging/compose.yaml config --quiet
+          docker compose -f packaging/compose.yaml -f packaging/clamav/compose.clamav.yaml config --quiet
+      # Nur mit Architektur im Namen; 1.0.0 und latest zeigen erst darauf, wenn alles andere auch grün ist
+      - name: Ablegen
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/${{ github.repository }}:${{ github.ref_name }}-${{ matrix.arch }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag windfang "$IMAGE"
+          docker push "$IMAGE"
+
+  release:
+    name: Release
+    if: github.ref_type == 'tag'
+    needs: [test, browser, scanner, windows, linux, packages, container]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # Release anlegen
+      packages: write # Abbild unter seiner Version ablegen
+      id-token: write # Herkunftsnachweis: Signatur über Sigstore
+      attestations: write # Herkunftsnachweis im Repository speichern
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: packages
+          pattern: windfang-*
+          merge-multiple: true
+      - name: Text und Prüfsummen
+        run: |
+          python3 .github/scripts/release-notes.py "$TAG" > notes.md
+          cd packages
+          sha256sum windfang-* | tee SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt)" = 9 # msi, zip, je zwei tar.gz, deb und rpm, Stückliste
+      # Vorabversionen (v1.1.0-rc1) bekommen nur ihre eigene Nummer
+      - name: Abbild für beide Architekturen
+        id: image
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          version=${TAG#v}
+          tags=(-t "$IMAGE:$version")
+          case "$version" in *-*) ;; *) tags+=(-t "$IMAGE:${version%.*}" -t "$IMAGE:latest") ;; esac
+          docker buildx imagetools create "${tags[@]}" "$IMAGE:$TAG-amd64" "$IMAGE:$TAG-arm64"
+          echo "digest=$(docker buildx imagetools inspect "$IMAGE:$version" --format '{{.Manifest.Digest}}')" >> "$GITHUB_OUTPUT"
+      # Solange das Repository nicht öffentlich ist, gibt es Attestierungen nur mit GitHub Enterprise
+      - name: Sichtbarkeit
+        id: repo
+        run: echo "public=$(gh api "repos/$GH_REPO" --jq '.visibility == "public"')" >> "$GITHUB_OUTPUT"
+      - name: Herkunftsnachweis der Pakete
+        if: steps.repo.outputs.public == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: packages/SHA256SUMS.txt
+      - name: Herkunftsnachweis des Abbilds
+        if: steps.repo.outputs.public == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+      - name: Release veröffentlichen
+        run: |
+          kind=--latest
+          case "$TAG" in *-*) kind=--prerelease ;; esac
+          gh release create "$TAG" --verify-tag "$kind" --title "Windfang ${TAG#v}" --notes-file notes.md packages/*

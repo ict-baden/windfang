@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: MIT
+# Nach dem Auspacken ($1 = Zahl der eingerichteten Fassungen: 1 = neu, 2 = Aktualisierung).
+# Ob der Dienst eingeschaltet wird, entscheiden die Vorgaben des Systems (preset); Fedora und RHEL schalten nichts von selbst ein.
+unit=ictbaden-windfang.service
+helper=/usr/lib/systemd/systemd-update-helper
+
+if [ "$1" -eq 1 ]; then
+    if [ -x "$helper" ]; then
+        "$helper" install-system-units "$unit" || :
+    elif [ -d /run/systemd/system ]; then
+        systemctl --no-reload preset "$unit" >/dev/null 2>&1 || :
+    fi
+    if systemctl --quiet is-enabled "$unit" 2>/dev/null; then
+        echo "Windfang is installed. Start it now: sudo systemctl start ictbaden-windfang"
+    else
+        echo "Windfang is installed. Start it now and with every start of the system: sudo systemctl enable --now ictbaden-windfang"
+    fi
+    # Nach Entfernen und erneutem Einrichten sind die Daten noch da
+    if [ ! -d /var/lib/private/ictbaden/windfang ]; then
+        echo "Then open http://127.0.0.1:9340 on this computer and enter the setup code:"
+        echo "  sudo cat /var/lib/ictbaden/windfang/einrichtungscode.txt"
+    fi
+    echo "If firewalld is running, open the ports for the office (9341) and the plant (9342):"
+    echo "  sudo firewall-cmd --permanent --add-port=9341/tcp --add-port=9342/tcp && sudo firewall-cmd --reload"
+fi
+if [ -f "/etc/systemd/system/$unit" ] && [ ! -L "/etc/systemd/system/$unit" ]; then
+    echo "Note: /etc/systemd/system/$unit from an earlier installation by hand is used instead of the unit of this package."
+    echo "      To use the one of the package: sudo rm /etc/systemd/system/$unit && sudo systemctl daemon-reload"
+fi
+:

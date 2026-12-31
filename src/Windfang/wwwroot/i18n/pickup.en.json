@@ -1,0 +1,20 @@
+{
+  "pickup.about": "What is ready for this side. Everything here has been checked and approved.",
+  "pickup.again": "Collect again",
+  "pickup.all": "{count, plural, =2 {Collect both files} other {Collect all # files}}",
+  "pickup.earlier": "Collected before",
+  "pickup.file": "Collect only {name}",
+  "pickup.files": "{count, plural, one {File and checksum} other {# files and checksums}}",
+  "pickup.from": "From {name} · {amount}",
+  "pickup.gone": "This cannot be collected at the moment. State: {state}.",
+  "pickup.left.days": "{count, plural, one {# day left} other {# days left}}",
+  "pickup.left.hours": "{count, plural, one {# hour left} other {# hours left}}",
+  "pickup.left.over": "time is up",
+  "pickup.none": "Nothing to collect at the moment",
+  "pickup.none.text": "As soon as something has been approved, it appears here by itself.",
+  "pickup.one": "Collect",
+  "pickup.package": "Package for a USB stick",
+  "pickup.package.help": "The package is signed. On a computer without a connection, “windfang verify” shows whether anything in it was changed.",
+  "pickup.started": "Your browser is saving the file now.",
+  "pickup.started.many": "Your browser is saving the files now. If it asks whether several files are all right, say yes."
+}

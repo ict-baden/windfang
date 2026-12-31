@@ -1,0 +1,18 @@
+{
+  "inspection.commandUnknown": "There is no scanner program “{id}” in the configuration file on the server.",
+  "inspection.lastScanner": "This is the last required scanner, and routes are active. Set up another one first or pause the routes.",
+  "inspection.reason.failed": "The check of “{file}” did not finish. {reason} Windfang tries again by itself.",
+  "inspection.reason.noScanner": "No required scanner is set up.",
+  "inspection.reason.recheck": "Is being checked once more.",
+  "inspection.reason.retry": "New attempt after the check was not possible before.",
+  "inspection.reason.rule": "“{file}” may not pass here. {reason}",
+  "inspection.reason.scanner": "“{scanner}” could not check yet. {reason} Windfang tries again by itself.",
+  "inspection.reason.threat": "“{scanner}” found something in “{file}”: {threat}",
+  "inspection.reason.unable": "“{file}” cannot be checked completely. {reason}",
+  "inspection.reason.unableScanner": "“{scanner}” cannot check “{file}”. {reason}",
+  "inspection.reason.unknown": "The check has no reliable result.",
+  "inspection.running": "This shipment is already being checked.",
+  "inspection.scannerNotReady": "The scanner “{name}” is not ready.",
+  "inspection.testRunning": "This scanner is being tested at the moment.",
+  "inspection.threatUnnamed": "a finding without a name"
+}

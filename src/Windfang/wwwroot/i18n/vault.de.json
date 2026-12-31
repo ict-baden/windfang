@@ -1,0 +1,13 @@
+{
+  "vault.chunkCorrupt": "Ein Teil der Datei kam beschädigt an und muss noch einmal geschickt werden.",
+  "vault.corrupt": "Die gespeicherte Datei ist beschädigt oder verändert. Sie wird nicht herausgegeben.",
+  "vault.diskFull": "Auf dem Server ist zu wenig Platz: Gebraucht werden {needed, number} MB, frei sind {free, number} MB.",
+  "vault.erased": "Der Inhalt ist gelöscht. Prüfsumme, Befund und Entscheidungen bleiben.",
+  "vault.folderUnavailable": "Der Server erreicht den Ordner seines Tresors nicht.",
+  "vault.incomplete": "Die Datei ist noch nicht vollständig angekommen.",
+  "vault.notice.folderMissing": "Der Ordner des Tresors fehlt: {folder}. Bis er wieder da ist, lässt sich nichts abgeben, prüfen oder abholen. Ist das Laufwerk verbunden?",
+  "vault.notice.full": "Der Tresor ist fast voll und nimmt keine neuen Dateien an. Frei sind {megabytes, number} MB.",
+  "vault.notice.otherKey": "Die Dateien im Tresor sind mit einem anderen Hauptschlüssel verschlüsselt und nicht lesbar. Bitte die passende Datei „schluessel“ wieder in den Datenordner legen.",
+  "vault.offsetMismatch": "Das Hochladen geht an einer anderen Stelle weiter ({expected}).",
+  "vault.tooMuch": "Es kam mehr an als angekündigt."
+}

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Windfang Banner</title>
+<link rel="stylesheet" href="/src/Windfang/wwwroot/ui/style.css">
+<link rel="stylesheet" href="/src/Windfang/wwwroot/ui/windfang.css">
+<style>
+  /* SPDX-License-Identifier: MIT
+     README-Titelbild 1280×420 und Vorschaubild 1280×640 (Klasse „tall“), gerendert von banner.mjs. Das Haus zeichnet dieselbe Datei wie in der Oberfläche: windfang-scene.js. */
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1280px; overflow: hidden; background: #fff; font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
+  .banner { position: relative; width: 1280px; height: 420px; overflow: hidden; color: #fff; background: linear-gradient(160deg, #67a22d, #2f7d4f 52%, #235f3d); }
+  .house { position: absolute; right: 0; top: 0; width: 812px; height: 420px; clip-path: polygon(74px 0, 100% 0, 100% 100%, 0 100%); }
+  .house .wf-scene, .house .wf-picture { height: 100%; }
+  .house .wf-picture { border-radius: 0; }
+  .house .wf-picture > .wf-svg { height: 100%; }
+  .house .wf-caption { display: none; }
+  .text { position: absolute; left: 60px; top: 74px; width: 430px; }
+  .brand { display: flex; align-items: center; gap: 16px; }
+  .brand img { width: 68px; height: 68px; border-radius: 17px; box-shadow: 0 0 0 2px #ffffff59, 0 8px 22px #0b2b1a55; }
+  h1 { color: #fff; font-size: 66px; font-weight: 700; letter-spacing: -1.6px; line-height: 1; }
+  .tag { margin-top: 24px; font-size: 27px; line-height: 1.22; font-weight: 650; }
+  .sub { margin-top: 12px; font-size: 17.5px; line-height: 1.45; opacity: .95; max-width: 390px; }
+  .b { display: none; }
+  .tall { height: 640px; }
+  .tall .b { display: inline; }
+  .tall .house { width: 1280px; height: 452px; top: 188px; clip-path: none; }
+  .tall .text { left: 64px; top: 46px; width: 1150px; display: grid; grid-template-columns: auto 1fr; column-gap: 46px; align-items: center; }
+  .tall .tag { margin-top: 0; font-size: 34px; }
+  .tall .sub { margin-top: 5px; font-size: 21px; max-width: none; grid-column: 2; }
+  .tall .brand { grid-row: 1 / span 2; }
+  .tall .brand img { width: 84px; height: 84px; border-radius: 21px; }
+  .tall h1 { font-size: 78px; }
+</style>
+</head>
+<body>
+  <div class="banner">
+    <div class="house"></div>
+    <div class="text">
+      <div class="brand"><img src="/docs/assets/logo.svg" alt=""><h1>Windfang</h1></div>
+      <div class="tag">Two doors, never both open.</div>
+      <div class="sub">Brings files from the office into the plant network, checked and approved. And back.</div>
+    </div>
+  </div>
+  <script type="module">
+    // Ein wartendes Paket mit offener Tür zur Anlage: der Augenblick, für den es Windfang gibt
+    import { windfangScene } from '/src/Windfang/wwwroot/ui/pages/windfang-scene.js';
+    const steps = ['File name', 'Real type', 'Archives', 'Contents', 'Signature', 'Virus scanner'].map(label => ({ label, state: 'done' }));
+    document.querySelector('.house').append(windfangScene({ state: 'available', direction: 'toPlant', steps, labels: { office: 'Office', room: 'Windfang', plant: 'Plant', name: 'Approved' } }));
+    document.body.dataset.ready = '1';
+  </script>
+</body>
+</html>

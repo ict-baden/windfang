@@ -1,0 +1,13 @@
+{
+  "vault.chunkCorrupt": "文件的一部分在传输中损坏，需重新发送。",
+  "vault.corrupt": "存储的文件已损坏或被更改，不予交出。",
+  "vault.diskFull": "服务器空间不足：需要 {needed, number} MB，可用 {free, number} MB。",
+  "vault.erased": "内容已删除。校验和、检查结果和决定仍保留。",
+  "vault.folderUnavailable": "服务器无法访问其保险库文件夹。",
+  "vault.incomplete": "文件尚未完整到达。",
+  "vault.notice.folderMissing": "找不到保险库文件夹：{folder}。在它恢复之前，无法投递、检查或领取。驱动器是否已连接？",
+  "vault.notice.full": "保险库几乎已满，不再接收新文件。剩余 {megabytes, number} MB。",
+  "vault.notice.otherKey": "保险库中的文件是用另一个主密钥加密的，无法读取。请把匹配的文件“schluessel”放回数据文件夹。",
+  "vault.offsetMismatch": "上传须从另一位置继续（{expected}）。",
+  "vault.tooMuch": "到达的数据多于申报量。"
+}

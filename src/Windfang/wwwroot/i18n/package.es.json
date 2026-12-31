@@ -1,0 +1,9 @@
+{
+  "package.altered": "El paquete se modificó después de firmarlo, fuera de sus archivos.",
+  "package.fileCorrupt": "El archivo «{file}» del paquete está dañado o fue modificado.",
+  "package.incomplete": "Faltan partes del paquete: {missing}",
+  "package.otherSender": "El paquete está intacto, pero lo firmó otro servidor. Su huella es {actual}; se esperaba {expected}.",
+  "package.part.directory": "el final del paquete",
+  "package.signatureInvalid": "La firma del paquete no es correcta.",
+  "package.unreadable": "No es un paquete de Windfang o procede de una versión más reciente."
+}

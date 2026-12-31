@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MIT
+using System.Buffers.Binary;
+using System.Text;
+
+namespace IctBaden.Inspection.Tests;
+
+/// <summary>Schreibt einen OLE-Behälter mit Sektoren zu 512 Byte. Kleine Ströme liegen wie vorgeschrieben im gemeinsamen kleinen Strom.</summary>
+internal static class Ole
+{
+    private const uint End = 0xFFFFFFFE;
+    private const uint Free = 0xFFFFFFFF;
+
+    /// <summary>Einträge ohne Daten sind Ordner.</summary>
+    public static byte[] Of(Guid root, params (string Name, byte[]? Data)[] entries)
+    {
+        var sectors = new List<byte[]>();
+        var table = new List<uint>();
+        var mini = new MemoryStream();
+        var miniTable = new List<uint>();
+        var directory = new MemoryStream();
+        directory.Write(new byte[128]);
+        foreach (var (name, data) in entries)
+        {
+            var start = End;
+            if (data is { Length: >= 4096 }) start = Store(data);
+            else if (data is { Length: > 0 })
+            {
+                start = (uint)miniTable.Count;
+                var count = (data.Length + 63) / 64;
+                for (var i = 0; i < count; i++) miniTable.Add(i == count - 1 ? End : start + (uint)i + 1);
+                mini.Write(data);
+                mini.Write(new byte[count * 64 - data.Length]);
+            }
+            directory.Write(Entry(name, data is null ? (byte)1 : (byte)2, start, data?.Length ?? 0, default));
+        }
+        var miniStart = mini.Length > 0 ? Store(mini.ToArray()) : End;
+        Entry("Root Entry", 5, miniStart, mini.Length, root).CopyTo(directory.GetBuffer().AsSpan());
+        var miniTableStart = miniTable.Count > 0 ? Store([.. miniTable.Concat(Enumerable.Repeat(Free, 128)).Take((miniTable.Count + 127) / 128 * 128).SelectMany(BitConverter.GetBytes)]) : End;
+        var directoryStart = Store(directory.ToArray());
+        var tableSectors = (sectors.Count + 126) / 127;
+        var tableStart = sectors.Count;
+        for (var i = 0; i < tableSectors; i++) table.Add(0xFFFFFFFD);
+        while (table.Count % 128 != 0) table.Add(Free);
+
+        var head = new byte[512];
+        new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1 }.CopyTo(head, 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(head.AsSpan(24), 0x3E);
+        BinaryPrimitives.WriteUInt16LittleEndian(head.AsSpan(26), 3);
+        BinaryPrimitives.WriteUInt16LittleEndian(head.AsSpan(28), 0xFFFE);
+        BinaryPrimitives.WriteUInt16LittleEndian(head.AsSpan(30), 9);
+        BinaryPrimitives.WriteUInt16LittleEndian(head.AsSpan(32), 6);
+        BinaryPrimitives.WriteInt32LittleEndian(head.AsSpan(44), tableSectors);
+        BinaryPrimitives.WriteUInt32LittleEndian(head.AsSpan(48), directoryStart);
+        BinaryPrimitives.WriteInt32LittleEndian(head.AsSpan(56), 4096);
+        BinaryPrimitives.WriteUInt32LittleEndian(head.AsSpan(60), miniTableStart);
+        BinaryPrimitives.WriteUInt32LittleEndian(head.AsSpan(68), End);
+        for (var i = 0; i < 109; i++) BinaryPrimitives.WriteUInt32LittleEndian(head.AsSpan(76 + 4 * i), i < tableSectors ? (uint)(tableStart + i) : Free);
+        return [.. head, .. sectors.SelectMany(s => s), .. table.SelectMany(BitConverter.GetBytes)];
+
+        uint Store(byte[] data)
+        {
+            var start = (uint)sectors.Count;
+            var count = (data.Length + 511) / 512;
+            for (var i = 0; i < count; i++)
+            {
+                var sector = new byte[512];
+                data.AsSpan(i * 512, Math.Min(512, data.Length - i * 512)).CopyTo(sector);
+                sectors.Add(sector);
+                table.Add(i == count - 1 ? End : start + (uint)i + 1);
+            }
+            return start;
+        }
+    }
+
+    private static byte[] Entry(string name, byte kind, uint start, long length, Guid id)
+    {
+        var entry = new byte[128];
+        Encoding.Unicode.GetBytes(name).CopyTo(entry, 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(entry.AsSpan(64), (ushort)(name.Length * 2 + 2));
+        entry[66] = kind;
+        entry[67] = 1;
+        for (var i = 68; i < 80; i++) entry[i] = 0xFF;
+        id.TryWriteBytes(entry.AsSpan(80));
+        BinaryPrimitives.WriteUInt32LittleEndian(entry.AsSpan(116), start);
+        BinaryPrimitives.WriteInt64LittleEndian(entry.AsSpan(120), length);
+        return entry;
+    }
+
+    /// <summary>„Ole10Native“ des Objektpaketierers.</summary>
+    public static byte[] Native(string name, byte[] file)
+    {
+        var body = new MemoryStream();
+        body.Write([2, 0]);
+        body.Write(Encoding.Latin1.GetBytes(name + "\0C:\\quelle\\" + name + "\0"));
+        body.Write([0, 0, 3, 0]);
+        var path = Encoding.Latin1.GetBytes("C:\\temp\\" + name + "\0");
+        body.Write(BitConverter.GetBytes(path.Length));
+        body.Write(path);
+        body.Write(BitConverter.GetBytes(file.Length));
+        body.Write(file);
+        return [.. BitConverter.GetBytes((int)body.Length), .. body.ToArray()];
+    }
+
+    /// <summary>Sätze einer alten Arbeitsmappe.</summary>
+    public static byte[] Workbook(params (ushort Id, byte[] Data)[] records)
+    {
+        var stream = new MemoryStream();
+        foreach (var (id, data) in ((ushort Id, byte[] Data)[])[(0x0809, [0, 6, 5, 0, 0, 0, 0, 0]), .. records, (0x000A, [])])
+        {
+            stream.Write(BitConverter.GetBytes(id));
+            stream.Write(BitConverter.GetBytes((ushort)data.Length));
+            stream.Write(data);
+        }
+        return stream.ToArray();
+    }
+
+    /// <summary>Anfang eines Word-Dokuments.</summary>
+    public static byte[] WordStream(bool encrypted, string text)
+    {
+        var data = new byte[5000];
+        data[0] = 0xEC;
+        data[1] = 0xA5;
+        data[11] = encrypted ? (byte)1 : (byte)0;
+        Encoding.Latin1.GetBytes(text).CopyTo(data, 1000);
+        return data;
+    }
+}

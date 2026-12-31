@@ -1,0 +1,70 @@
+<!-- SPDX-License-Identifier: MIT -->
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>windfang</AssemblyName>
+    <RootNamespace>Windfang</RootNamespace>
+    <!-- Aus docs/assets/logo.svg in neun Größen von 16 bis 256; auch das Symbol der Installation (installer/) -->
+    <ApplicationIcon>Assets\windfang.ico</ApplicationIcon>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <!-- Einzeldatei; nur die native Bibliothek von SQLite liegt daneben. Entpackt würde sie als Dienst unter Linux nicht geladen: systemd hängt den Zwischenspeicher „noexec“ ein -->
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
+    <PublishDocumentationFiles>false</PublishDocumentationFiles>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+    <IsTransformWebConfigDisabled>true</IsTransformWebConfigDisabled>
+    <!-- Die Oberfläche liegt als Ressource in der Programmdatei, nicht als loser Ordner daneben -->
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+    <EnableDefaultContentItems>false</EnableDefaultContentItems>
+    <GenerateEmbeddedFilesManifest>true</GenerateEmbeddedFilesManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WithCulture: sonst hält MSBuild „ui.de.json“ für eine Sprachressource und legt sie in eine Satelliten-DLL -->
+    <EmbeddedResource Include="wwwroot\**" Exclude="wwwroot\**\*.md" WithCulture="false" />
+    <None Include="wwwroot\**\*.md" />
+    <EmbeddedResource Include="..\..\THIRD-PARTY-NOTICES.txt" LogicalName="THIRD-PARTY-NOTICES.txt" />
+  </ItemGroup>
+
+  <!-- Entwicklung: Oberfläche direkt aus dem Quellordner, damit Änderungen ohne Neubau wirken -->
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <AssemblyMetadata Include="SourceWwwroot" Value="$(MSBuildProjectDirectory)/wwwroot" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Windfang.Core\Windfang.Core.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
+  </ItemGroup>
+
+  <!-- Der Erzeuger würde die deutschen XML-Kommentare in die englische API-Beschreibung übernehmen; sie nennt ihre Texte selbst -->
+  <Target Name="OhneXmlKommentareInOpenApi" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)" Condition="'%(Filename)' == 'Microsoft.AspNetCore.OpenApi.SourceGenerators'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Keine Fehlersuchdateien ausliefern; die eigenen stecken in den DLLs (Directory.Build.props) -->
+  <Target Name="OhneFehlersuchdateien" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Die Lizenztexte liegen dem Programm bei -->
+  <ItemGroup>
+    <None Include="..\..\LICENSE" Link="LICENSE.txt" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Windfang.Tests" />
+  </ItemGroup>
+</Project>

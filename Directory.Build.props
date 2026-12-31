@@ -1,0 +1,17 @@
+<!-- SPDX-License-Identifier: MIT -->
+<Project>
+  <!-- Gemeinsame Einstellungen für alle Projekte im Repo. -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+    <DebugType Condition="'$(Configuration)' == 'Release'">embedded</DebugType>
+    <Version>1.0.0</Version>
+    <Company>ICT Baden GmbH</Company>
+    <Product>Windfang</Product>
+    <Copyright>© 2026 ICT Baden GmbH</Copyright>
+    <SatelliteResourceLanguages>en;de;es;fr;zh-Hans</SatelliteResourceLanguages>
+  </PropertyGroup>
+</Project>

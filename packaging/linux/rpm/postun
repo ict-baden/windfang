@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+# Nach einer Aktualisierung ($1 >= 1) neu starten, falls der Dienst läuft; Daten bleiben auch nach dem Entfernen.
+if [ "$1" -ge 1 ]; then
+    if [ -x /usr/lib/systemd/systemd-update-helper ]; then
+        # Vormerken; den Neustart erledigt systemd selbst am Ende des Vorgangs
+        /usr/lib/systemd/systemd-update-helper mark-restart-system-units ictbaden-windfang.service || :
+    elif [ -d /run/systemd/system ]; then
+        systemctl daemon-reload >/dev/null 2>&1 || :
+        systemctl try-restart ictbaden-windfang.service >/dev/null 2>&1 || :
+    fi
+elif [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || :
+fi
+:

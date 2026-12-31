@@ -1,0 +1,62 @@
+# Limitations
+
+What is missing or different than you might expect. Windfang stands at a sensitive place, so this list is long on purpose.
+
+## Not verified
+
+- **No independent security test.** Nobody outside has tried to break in yet (penetration test).
+- **Not tried in a real plant.** So far Windfang has only run on test systems.
+- **Windows** gets less practice than Linux. All tests and the installer run there automatically before every release, but nobody has worked with Windfang on a Windows Server for a longer time yet.
+- **Not code-signed.** Windows may ask before the first start. The deb and rpm packages carry no signature of their own. [How to check a download](installation.md#check-a-download)
+- **Virus scanners:** only ClamAV 1.4.7 on Linux was tested as a real program. ICAP is built from RFC 3507 and was tested against a strict replica, not with the product of any manufacturer. **Microsoft Defender is experimental** and has not run on a real Windows Server; it is not known whether the account of the service may use it. What exactly was tested: [scanners.md](scanners.md#what-has-been-tested)
+- **Sign-in services** were tested against test servers of our own that speak LDAP and OpenID Connect, not against every product. *Test* and *Try sign-in* show at once whether yours works.
+- **Archives of engineering tools** (TIA Portal, CODESYS, Rockwell and others) were not available to us. The strict check of ZIP files was tried with common packers, NuGet and Java archives. If a proper project is blocked, please [tell us](../SUPPORT.md), without sending the file.
+- **Spanish, French and Chinese** have not been read by native speakers.
+
+## What Windfang does not do
+
+- **It cannot prove that a file is harmless.** It reports what its rules and your scanners find. A scanner finds what it knows.
+- **No scanner is included,** and without one that passes its tests nothing is released.
+- **No disarming of files** (CDR), no sandbox, no data loss prevention.
+- **No approval in several stages**, no freely drawn workflows, no guests from outside, no kiosk for USB drives.
+- **No import of signed packages** into a second server yet; `windfang verify` checks them. It is planned for 1.1 with the same format.
+- **No folders watched by the server,** no SFTP of its own. [`send` and `fetch`](automation.md) and the OpenSSH of the operating system do that.
+- **It replaces neither a firewall nor a data diode.** Whoever takes over the server can reach both sides as far as the [firewall](installation.md#firewall) lets it.
+
+## Checking files
+
+- **ClamAV checks nothing above 2 GB.** Such files are held, unless another required scanner can handle them, and they can never pass without a person. The limits ClamAV keeps quiet about are described in [scanners.md](scanners.md#what-clamav-keeps-quiet-about).
+- **Projects of controllers:** the container is recognised, the contents are not judged. A manipulated project can use weaknesses of the engineering tool that opens it, or simply contain a wrong program.
+- **RAR, CAB and ISO** are recognised but not opened, so they count as not checked. The same goes for everything encrypted and for unknown types. A person can pass them on with a reason if the route allows that.
+- **Old PowerPoint files** (`.ppt`) are never checked for macros completely, and DDE links in `.xlsb` are not found.
+- **PDF:** object streams with LZW or a predictor cannot be read and count as not checked.
+- **GZ files with several parts**, as `bgzip` writes them, are blocked, because data behind the end of an archive is a well-known hiding place.
+- **Signatures** are checked for Windows programs (EXE, DLL, SYS), not for MSI packages. *Signed* means where a file comes from and that it is unchanged, not that it is harmless. Without internet access, revoked certificates are not noticed.
+- **On Linux** the root certificates of Microsoft are missing in the system. Correctly signed programs from Microsoft therefore appear as *publisher not known here* until you enter their certificate at the route.
+- **The process that opens foreign files** gets no keys, no paths and no settings, and its memory and time are limited. But it runs under the same account as the server and is not a full sandbox.
+- **Scanners on the command line and Defender** need the file unencrypted on the disk for the time of the check.
+
+## Operation
+
+- **One server.** There is no high availability. SQLite is for exactly one server; a second one on the same data folder refuses to start. Several servers need PostgreSQL, the same master key, the same vault folder and the same folder `zertifikate`.
+- **Backups do not contain the vault.** After a loss open shipments have to be handed in again. See [backup.md](backup.md#restore).
+- **PostgreSQL** is tested with version 18.
+- **Linux** needs glibc 2.28 or newer; tested on Debian 13, Ubuntu 24.04, Fedora 45 and CentOS Stream 10. Alpine Linux (musl) does not work.
+- **No package source:** there is no apt or dnf repository. An update means installing the newer file.
+- **The console speaks German.** Results and errors of the commands are not translated yet; exit codes and `status --json` do not depend on the language.
+- **Updates:** permissions that are new in a version are given automatically to the administrator role only. Other roles, including the built-in ones, have to be extended by hand.
+- **Order of names:** SQLite sorts names by code point, so “Ä” comes after “Z”. PostgreSQL uses the collation of the database.
+- **Unencrypted access** to the administration from other computers is possible if you configure it. The interface then shows a permanent warning. Office and plant refuse it.
+- **The certificate authority cannot be replaced** in the browser, and it is valid only for the names it was created with. Another name takes a new authority on every computer. [Why](installation.md#another-name-later)
+
+## Evidence
+
+- **Whoever has the database *and* the master key can forge the record.** The chain of the audit log shows changed, missing and removed entries, and its end is sealed with the master key; somebody who can only write to the database cannot shorten or recalculate it unnoticed. If that is not enough for you, note the last number and its check value outside the server (they appear when the log is verified and in the server log at every start) or export the log regularly.
+- **“Sent completely” is not “arrived”.** A browser cannot confirm that a file was stored. Only `fetch` does.
+
+## Sign-in
+
+- **Wrong passwords** make the address wait, not the account. An attacker with many addresses gets the configured number of attempts from each of them; choose the password rules accordingly.
+- **LDAP:** Windfang brings its own client. Sign-in with Kerberos or NTLM (single sign-on), references to other servers (referrals) and client certificates are not supported. In a forest with several domains, create one sign-in service per domain.
+- **OpenID Connect:** there is no synchronisation and no sign-out triggered by the provider. If somebody is locked there, existing sessions here end after the times in the settings.
+- **Confirming once more who one is**, for an emergency release, needs a provider that reports the time of the sign-in (`auth_time`) and honours `prompt=login`. Tested against a replica, not with Entra ID or Keycloak.

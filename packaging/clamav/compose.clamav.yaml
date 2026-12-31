@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: MIT
+# Ergänzt packaging/compose.yaml um ClamAV aus dem offiziellen Abbild (GPLv2, von Cisco Talos; Windfang liefert es nicht mit):
+#   docker compose -f packaging/compose.yaml -f packaging/clamav/compose.clamav.yaml up -d
+# Danach in der Verwaltung den Scanner „ClamAV“ mit der Adresse tcp://clamav:3310 eintragen. Einzelheiten: docs/scanners.md
+services:
+  windfang:
+    networks: [default, scanner]
+
+  # Holt die Signaturen, bevor clamd startet. Ohne diesen Schritt arbeitet clamd nach dem ersten Start bis zum nächsten Update mit denen aus dem
+  # Abbild weiter (gemessen mit 1.4.7), und Windfang hält ihn zu Recht für veraltet. Ein Fehlschlag hält clamd nicht auf: Alte Signaturen erkennt
+  # Windfang selbst. Ohne Internet: siehe „Signatures without internet“ in docs/scanners.md.
+  clamav-signatures:
+    image: clamav/clamav:1.4
+    command: ["sh", "-c", "freshclam --stdout || echo 'Signaturen nicht aktualisiert'"]
+    restart: "no"
+    networks: [signatures]
+    volumes:
+      - signaturen:/var/lib/clamav
+
+  clamav:
+    image: clamav/clamav:1.4
+    restart: unless-stopped
+    depends_on:
+      clamav-signatures:
+        condition: service_completed_successfully
+    # „scanner“ hat keinen Weg nach außen und keinen anderen Teilnehmer: clamd kennt keine Anmeldung. „signatures“ ist nur für die Updates da.
+    networks: [scanner, signatures]
+    volumes:
+      # Pfad ab dem Ordner der ersten Datei, also packaging/
+      - ./clamav/clamd.conf:/etc/clamav/clamd.conf:ro
+      - signaturen:/var/lib/clamav
+    mem_limit: 4g
+
+networks:
+  scanner:
+    internal: true
+  signatures:
+
+volumes:
+  signaturen:

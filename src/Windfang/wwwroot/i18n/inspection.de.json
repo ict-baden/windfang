@@ -1,0 +1,18 @@
+{
+  "inspection.commandUnknown": "In der Konfigurationsdatei auf dem Server gibt es kein Scanner-Programm „{id}“.",
+  "inspection.lastScanner": "Das ist der letzte Pflicht-Scanner, und es gibt aktive Strecken. Zuerst einen anderen einrichten oder die Strecken anhalten.",
+  "inspection.reason.failed": "Die Prüfung von „{file}“ kam nicht zum Ende. {reason} Windfang versucht es von selbst wieder.",
+  "inspection.reason.noScanner": "Es ist kein Pflicht-Scanner eingerichtet.",
+  "inspection.reason.recheck": "Wird noch einmal geprüft.",
+  "inspection.reason.retry": "Neuer Versuch, nachdem die Prüfung vorher nicht möglich war.",
+  "inspection.reason.rule": "„{file}“ darf hier nicht durch. {reason}",
+  "inspection.reason.scanner": "„{scanner}“ konnte noch nicht prüfen. {reason} Windfang versucht es von selbst wieder.",
+  "inspection.reason.threat": "„{scanner}“ hat in „{file}“ etwas gefunden: {threat}",
+  "inspection.reason.unable": "„{file}“ lässt sich nicht vollständig prüfen. {reason}",
+  "inspection.reason.unableScanner": "„{scanner}“ kann „{file}“ nicht prüfen. {reason}",
+  "inspection.reason.unknown": "Die Prüfung hat kein verlässliches Ergebnis.",
+  "inspection.running": "Diese Sendung wird schon geprüft.",
+  "inspection.scannerNotReady": "Der Scanner „{name}“ ist nicht bereit.",
+  "inspection.testRunning": "Dieser Scanner wird gerade getestet.",
+  "inspection.threatUnnamed": "ein Fund ohne Namen"
+}
