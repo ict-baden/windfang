@@ -1,7 +1,6 @@
 {
   "event.approval.acknowledged": "{person} tomó nota de la liberación de emergencia de {number} en la ruta «{route}»",
   "event.approval.emergency": "{person} dio una liberación de emergencia para {number} en la ruta «{route}»",
-  "event.inspection.lateThreat": "El envío {number} ya se había recogido. Con firmas nuevas, «{scanner}» ha encontrado algo: {threat}",
   "event.inspection.threat": "«{scanner}» ha encontrado algo en el envío {number}: {threat}",
   "event.scanner.failed": "El escáner «{scanner}» no está listo. {reason}",
   "event.scanner.recovered": "El escáner «{scanner}» vuelve a estar listo",

@@ -184,7 +184,8 @@ General permissions (`Permissions`) count only in the administration. On the off
 ### The shipment and its gate
 
 - Only `IShipmentFlow.MoveAsync` changes the state of a shipment, with the state the caller expects. `ShipmentTransitions` holds every allowed transition.
-- `inspection` moves a shipment from `checking` to `awaitingApproval`, `held` or `rejected` and then calls `IApprovals.InspectedAsync(tx, id)`. Everything after that, also the direct way to `available` with `whenNotice`, belongs to `approval`.
+- `inspection` moves a shipment from `checking` to `awaitingApproval`, `held` or `rejected` and then calls `IApprovals.InspectedAsync(tx, id)`. Everything after that, also the direct way to `available` with `whenNotice`, belongs to `approval`. It calls the same method when something that lies ready has been checked again: if no person approved it and the check now has a notice, it goes back to `awaitingApproval`.
+- Mails about shipments come from `ShipmentNotifier` only (module `shipments`). It hangs on `MoveAsync` and sends at most one mail per person and event. Do not enqueue one of your own for a change of state; `approval` calls `WaitingAsync` when a person has to decide.
 - Only `IReleaseGate.CheckAsync` creates a `ReleaseTicket` (its constructor is internal), and `IVault.OpenForPickupAsync` accepts nothing else.
 - `ShipmentManifest.Sha256` is what inspection and approval refer to.
 - **Confirming once more who one is:** `IReauthentication.ConfirmAsync(access, proof)`, outside of transactions. In the interface `confirmationInput()` from the kit asks for the password or opens the provider; its `proof()` goes into the request as it is.

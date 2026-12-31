@@ -23,6 +23,22 @@ public enum DecisionKind
     Acknowledged,
 }
 
+/// <summary>Gründe, die dieses Modul am Zustand einer Sendung hinterlässt. Texte: <c>approval.state.*</c>.</summary>
+internal static class ApprovalStates
+{
+    /// <summary>So beginnen alle; steht eine Person dabei, hat sie entschieden.</summary>
+    public const string Prefix = "approval.state.";
+
+    /// <summary>Unauffällig, und die Strecke verlangt dann keine Freigabe.</summary>
+    public const string Automatic = "approval.state.automatic";
+
+    /// <summary>Notfreigabe.</summary>
+    public const string Emergency = "approval.state.emergency";
+
+    /// <summary>Lag ohne menschliche Freigabe bereit, bis eine erneute Prüfung etwas bemerkte.</summary>
+    public const string Noticed = "approval.state.noticed";
+}
+
 /// <summary>Entscheidung eines Menschen; wird nur angefügt.</summary>
 public sealed record DecisionInfo
 {
@@ -69,7 +85,8 @@ public interface IApprovals
 {
     /// <summary>
     /// Ruft das Modul <c>inspection</c> in seiner Transaktion auf, wenn eine Sendung vollständig geprüft nach <c>awaitingApproval</c> gekommen ist. Verlangt die Strecke die Freigabe nur bei
-    /// Auffälligkeiten und ist jede Datei „erlaubt“, liegt die Sendung danach bereit; sonst erfahren es die Freigeber.
+    /// Auffälligkeiten und ist jede Datei „erlaubt“, liegt die Sendung danach bereit; sonst erfahren es die Freigeber. Ruft es auch, wenn Bereitliegendes erneut geprüft ist: Lag es ohne
+    /// menschliche Freigabe bereit und ist jetzt etwas aufgefallen, wartet es wieder auf eine.
     /// </summary>
     Task InspectedAsync(DbTx tx, string shipmentId);
 

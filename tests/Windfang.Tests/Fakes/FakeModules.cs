@@ -468,7 +468,10 @@ public sealed class FakeInspections(IServiceProvider services, TimeProvider time
                 Report = new InspectionReport(verdict, "test", [], !ScannerMissing, "test"), Scans = [new ScanInfo("test", "Testscanner", ScannerMissing ? ScanOutcome.Unchecked : ScanOutcome.Clean, null, ScannerMissing ? "scanner.unavailable" : null, "1", now)],
             });
         }
-        if ((await shipments.GetAsync(tx, shipmentId))!.State != ShipmentState.Checking) return; // neue Signaturen: Der Zustand bleibt
+        var state = (await shipments.GetAsync(tx, shipmentId))!.State;
+        // Neue Signaturen: Der Zustand bleibt, außer die Freigabe trägt nicht mehr
+        if (state == ShipmentState.Available && !ScannerMissing && worst <= Verdict.Notice && services.GetService<IApprovals>() is { } approval) await approval.InspectedAsync(tx, shipmentId);
+        if (state != ShipmentState.Checking) return;
         var (next, reason) = worst switch
         {
             _ when ScannerMissing => (ShipmentState.Held, new ShipmentReason("shipments.reason.scannerMissing") { Hold = HoldKind.Technical }),
@@ -507,6 +510,7 @@ public sealed class FakeApprovals(IServiceProvider services, TimeProvider time) 
     {
         var shipments = services.GetRequiredService<IShipments>();
         var shipment = (await shipments.GetAsync(tx, shipmentId))!;
+        if (shipment.State != ShipmentState.AwaitingApproval) return;
         var route = await services.GetRequiredService<IRoutes>().GetAsync(tx, shipment.RouteId);
         if (route?.Approval != RouteApproval.WhenNotice || (await shipments.FilesAsync(tx, shipmentId)).Any(f => f.Verdict != Verdict.Allowed)) return;
         await DecideAsync(tx, shipmentId, Actor.System(), DecisionKind.Approved);

@@ -38,6 +38,6 @@ public sealed class InspectionModule : IModule
         services.AddMetricSource<InspectionMetrics>();
         services.AddSecretColumn("scanners", "secret");
         services.AddEventTopic(InspectionTopics.Scanners, Permissions.ScannersView);
-        services.AddEventTypes("scanner.failed", "scanner.recovered", "inspection.threat", "inspection.lateThreat");
+        services.AddEventTypes("scanner.failed", "scanner.recovered", "inspection.threat");
     }
 }

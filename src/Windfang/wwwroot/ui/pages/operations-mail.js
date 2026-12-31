@@ -6,7 +6,7 @@ import { choices, deliveryStatus, named } from './operations-common.js';
 import { throwRest } from './security-users.js';
 
 /** Alles, was der Server verschickt. */
-export const MAIL_KINDS = ['alert', 'shipment', 'lateThreat', 'shipmentWaiting', 'shipmentHeld', 'shipmentReady', 'shipmentDeclined', 'emergencyRelease', 'deputy', 'test'];
+export const MAIL_KINDS = ['alert', 'shipment', 'emergencyRelease', 'deputy', 'test'];
 
 /** Fragt nach der Adresse und schickt sofort eine Testmail. setting(): Werte der Einstellungen, auch ungespeicherte. */
 async function testMail(setting) {

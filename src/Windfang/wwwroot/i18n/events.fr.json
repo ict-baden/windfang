@@ -28,7 +28,6 @@
   "events.status.resolved": "Réglé",
   "events.type.approval.acknowledged": "Libération d’urgence prise en compte",
   "events.type.approval.emergency": "Libération d’urgence",
-  "events.type.inspection.lateThreat": "Détection tardive dans un envoi retiré",
   "events.type.inspection.threat": "Détection lors du contrôle",
   "events.type.scanner.failed": "Analyseur pas prêt",
   "events.type.scanner.recovered": "Analyseur de nouveau prêt",

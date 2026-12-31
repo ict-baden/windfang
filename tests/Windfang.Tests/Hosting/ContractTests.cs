@@ -48,7 +48,7 @@ public sealed partial class ContractTests
         var states = Enum.GetValues<ShipmentState>();
         Assert.Equal([ShipmentState.AwaitingApproval], states.Where(s => ShipmentTransitions.Allows(s, ShipmentState.Available)));
         Assert.Equal([ShipmentState.Available], states.Where(s => ShipmentTransitions.Allows(s, ShipmentState.Collected)));
-        Assert.Equal([ShipmentState.Checking, ShipmentState.Held], states.Where(s => ShipmentTransitions.Allows(s, ShipmentState.AwaitingApproval)));
+        Assert.Equal([ShipmentState.Checking, ShipmentState.Held, ShipmentState.Available], states.Where(s => ShipmentTransitions.Allows(s, ShipmentState.AwaitingApproval)));
         Assert.Equal([ShipmentState.Checking], ShipmentTransitions.After(ShipmentState.Rejected)); // was gesperrt ist, kommt nur über eine neue Prüfung weiter
         Assert.Equal([ShipmentState.Checking], ShipmentTransitions.After(ShipmentState.Draft));
         foreach (var end in new[] { ShipmentState.Declined, ShipmentState.Expired, ShipmentState.Recalled }) Assert.Empty(ShipmentTransitions.After(end));

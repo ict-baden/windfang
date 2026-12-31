@@ -28,7 +28,6 @@
   "events.status.resolved": "Resuelto",
   "events.type.approval.acknowledged": "Tomada nota de la liberación de emergencia",
   "events.type.approval.emergency": "Liberación de emergencia",
-  "events.type.inspection.lateThreat": "Hallazgo tardío en algo recogido",
   "events.type.inspection.threat": "Hallazgo en la comprobación",
   "events.type.scanner.failed": "Escáner no listo",
   "events.type.scanner.recovered": "Escáner listo de nuevo",

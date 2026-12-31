@@ -61,7 +61,7 @@ public static class ShipmentTransitions
         [ShipmentState.Checking] = Set(ShipmentState.AwaitingApproval, ShipmentState.Held, ShipmentState.Rejected),
         [ShipmentState.Held] = Set(ShipmentState.AwaitingApproval, ShipmentState.Checking, ShipmentState.Declined, ShipmentState.Recalled, ShipmentState.Expired),
         [ShipmentState.AwaitingApproval] = Set(ShipmentState.Available, ShipmentState.Checking, ShipmentState.Held, ShipmentState.Declined, ShipmentState.Recalled, ShipmentState.Expired),
-        [ShipmentState.Available] = Set(ShipmentState.Collected, ShipmentState.Held, ShipmentState.Rejected, ShipmentState.Recalled, ShipmentState.Expired),
+        [ShipmentState.Available] = Set(ShipmentState.Collected, ShipmentState.AwaitingApproval, ShipmentState.Held, ShipmentState.Rejected, ShipmentState.Recalled, ShipmentState.Expired),
         [ShipmentState.Collected] = Set(ShipmentState.Rejected),
         [ShipmentState.Rejected] = Set(ShipmentState.Checking),
         [ShipmentState.Declined] = Set(),

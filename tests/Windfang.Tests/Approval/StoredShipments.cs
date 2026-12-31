@@ -15,7 +15,8 @@ using Windfang.Tests.Fakes;
 namespace Windfang.Tests.Approval;
 
 /// <summary>
-/// Sendungen in den echten Tabellen, so einfach wie möglich: Freigabe und Nachweis fragen die Datenbank auch selbst und brauchen dort Zeilen. Geprüft wird mit <see cref="FakeInspections"/>.
+/// Sendungen in den echten Tabellen, so einfach wie möglich: Freigabe und Nachweis fragen die Datenbank auch selbst und brauchen dort Zeilen. Geprüft wird mit <see cref="FakeInspections"/>,
+/// die Mails kommen vom echten <see cref="ShipmentNotifier"/>.
 /// </summary>
 public sealed class StoredShipments(Db db, FakeVault vault, IServiceProvider services, Clock clock) : IShipments, IShipmentFlow, IPickups
 {
@@ -83,12 +84,15 @@ public sealed class StoredShipments(Db db, FakeVault vault, IServiceProvider ser
 
     public async Task<ShipmentInfo> MoveAsync(DbTx tx, string shipmentId, ShipmentState from, ShipmentState to, Actor actor, ShipmentReason? reason = null)
     {
+        var before = await GetAsync(tx, shipmentId);
         if (!ShipmentTransitions.Allows(from, to) || await tx.ExecuteAsync(
             "UPDATE shipments SET state = @to, state_reason = @reason, state_since = @now, expires_at = COALESCE(@expires, expires_at), version = version + 1 WHERE id = @shipmentId AND state = @from",
             new { shipmentId, from = EnumText.Of(from), to = EnumText.Of(to), reason = reason is null ? null : WindfangJson.Write(reason), now = clock.Now, expires = to == ShipmentState.Available ? clock.Now.AddDays(14) : (DateTimeOffset?)null }) == 0)
             throw ShipmentsErrors.State.With(("state", EnumText.Of((await GetAsync(tx, shipmentId))!.State)));
         Notes.Add((shipmentId, EnumText.Of(to)));
-        return (await GetAsync(tx, shipmentId))!;
+        var after = (await GetAsync(tx, shipmentId))!;
+        await services.GetRequiredService<ShipmentNotifier>().MovedAsync(tx, before!, after, await services.GetRequiredService<IRoutes>().GetAsync(tx, after.RouteId), actor);
+        return after;
     }
 
     public Task NoteAsync(DbTx tx, string shipmentId, Actor actor, string kind, IReadOnlyDictionary<string, object?>? args = null)

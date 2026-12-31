@@ -1,7 +1,6 @@
 {
   "event.approval.acknowledged": "{person} a pris acte de la libération d’urgence de {number} sur la liaison « {route} »",
   "event.approval.emergency": "{person} a accordé une libération d’urgence pour {number} sur la liaison « {route} »",
-  "event.inspection.lateThreat": "L’envoi {number} avait déjà été retiré. Avec de nouvelles signatures, « {scanner} » y a détecté : {threat}",
   "event.inspection.threat": "« {scanner} » a détecté quelque chose dans l’envoi {number} : {threat}",
   "event.scanner.failed": "L’analyseur « {scanner} » n’est pas prêt. {reason}",
   "event.scanner.recovered": "L’analyseur « {scanner} » est de nouveau prêt",

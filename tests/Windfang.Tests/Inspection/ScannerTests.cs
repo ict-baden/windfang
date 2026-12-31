@@ -160,7 +160,7 @@ public sealed class ScannerTests
         var keys = ScannerReasons.All.Append(ScannerPool.Misconfigured).Select(r => ScannerTexts.Reason(r)!).Concat(ScannerWarnings.All.Select(ScannerTexts.Warning)).Concat(problems.Select(p => ScannerTexts.Problem("settings." + p)));
         Assert.Equal([], keys.Where(k => !texts.Has(k)));
         var source = string.Concat(Directory.EnumerateFiles(Path.Combine(RepositoryFolder(), "src", "Windfang.Core", "Inspection"), "*.cs").Select(File.ReadAllText));
-        Assert.Equal([], System.Text.RegularExpressions.Regex.Matches(source, "\"((?:inspection\\.reason|scanners\\.notice|mail\\.lateThreat)\\.\\w+)\"").Select(m => m.Groups[1].Value).Distinct().Where(k => !texts.Has(k)));
+        Assert.Equal([], System.Text.RegularExpressions.Regex.Matches(source, "\"((?:inspection\\.reason|scanners\\.notice)\\.\\w+)\"").Select(m => m.Groups[1].Value).Distinct().Where(k => !texts.Has(k)));
     }
 
     private static string RepositoryFolder()

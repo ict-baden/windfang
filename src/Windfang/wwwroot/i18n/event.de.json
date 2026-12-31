@@ -1,7 +1,6 @@
 {
   "event.approval.acknowledged": "{person} hat die Notfreigabe für {number} auf der Strecke „{route}“ zur Kenntnis genommen",
   "event.approval.emergency": "{person} hat für {number} auf der Strecke „{route}“ eine Notfreigabe erteilt",
-  "event.inspection.lateThreat": "Sendung {number} war schon abgeholt. Mit neuen Signaturen hat „{scanner}“ darin etwas gefunden: {threat}",
   "event.inspection.threat": "„{scanner}“ hat in Sendung {number} etwas gefunden: {threat}",
   "event.scanner.failed": "Der Scanner „{scanner}“ ist nicht bereit. {reason}",
   "event.scanner.recovered": "Der Scanner „{scanner}“ ist wieder bereit",

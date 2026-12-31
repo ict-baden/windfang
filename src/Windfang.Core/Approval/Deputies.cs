@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 using Windfang.Core.Audit;
 using Windfang.Core.Data;
+using Windfang.Core.Operations;
 using Windfang.Core.Security;
 
 namespace Windfang.Core.Approval;
@@ -33,11 +34,12 @@ public sealed class DeputyService
 
     private readonly Db _db;
     private readonly IRouteRights _rights;
-    private readonly ApprovalMessages _messages;
+    private readonly IMailQueue _mails;
+    private readonly ISettings _settings;
     private readonly IAuditLog _audit;
     private readonly Clock _clock;
 
-    internal DeputyService(Db db, IRouteRights rights, ApprovalMessages messages, IAuditLog audit, Clock clock) => (_db, _rights, _messages, _audit, _clock) = (db, rights, messages, audit, clock);
+    internal DeputyService(Db db, IRouteRights rights, IMailQueue mails, ISettings settings, IAuditLog audit, Clock clock) => (_db, _rights, _mails, _settings, _audit, _clock) = (db, rights, mails, settings, audit, clock);
 
     /// <summary>Laufende und kommende Vertretungen, die den Handelnden betreffen: seine eigenen und die, in denen er andere vertritt.</summary>
     public async Task<IReadOnlyList<DeputyInfo>> ListAsync(IAccess access, CancellationToken ct = default)
@@ -87,7 +89,7 @@ public sealed class DeputyService
             var row = new { id = Ids.New(now), person = id, deputy = deputy.Id, start, end = input.EndsAt!.Value, now, by = access.Actor.ToRef().ToColumn() };
             await tx.ExecuteAsync("INSERT INTO approval_deputies (id, person_id, deputy_id, starts_at, ends_at, created_at, created_by) VALUES (@id, @person, @deputy, @start, @end, @now, @by)", row);
             await _rights.ChangedAsync(tx);
-            await _messages.DeputyAsync(tx, access.Actor.ToRef(), deputy.Id, start, row.end, access.Side!.Value);
+            await TellAsync(tx, access, deputy.Id, start, row.end);
             await _audit.AppendAsync(tx, access.Actor, new AuditEntry("approval", "deputy.created") { Target = new AuditTarget("user", deputy.Id, deputy.DisplayName), Details = new { start, until = row.end } });
             return new DeputyInfo(row.id, access.Actor.ToRef(), new PrincipalRef(deputy.Id, deputy.DisplayName, ActorKind.User), start, row.end, start <= now);
         }, ct);
@@ -106,6 +108,17 @@ public sealed class DeputyService
             await _rights.ChangedAsync(tx);
             await _audit.AppendAsync(tx, access.Actor, new AuditEntry("approval", "deputy.ended") { Target = new AuditTarget("user", row.DeputyId, row.DeputyName), Details = new { onBehalfOf = row.PersonName } });
         }, ct);
+    }
+
+    /// <summary>Die vertretende Person erfährt, von wann bis wann.</summary>
+    private async Task TellAsync(DbTx tx, IAccess access, string deputyId, DateTimeOffset from, DateTimeOffset until)
+    {
+        if (!(await _settings.GetAsync<MailSettings>(tx)).IsConfigured) return;
+        await _mails.EnqueueAsync(tx, new MailMessage
+        {
+            Kind = "deputy", To = [new MailRecipient { UserId = deputyId }], SubjectKey = "approval.mail.deputy.subject", BodyKey = "approval.mail.deputy.body",
+            Args = new Dictionary<string, object?> { ["person"] = access.Actor.DisplayName, ["from"] = new { time = Times.Format(from) }, ["until"] = new { time = Times.Format(until) } }, Link = "#/freigeben", LinkSide = access.Side!.Value,
+        });
     }
 
     private const string Select =

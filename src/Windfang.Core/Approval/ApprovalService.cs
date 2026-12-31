@@ -13,7 +13,7 @@ namespace Windfang.Core.Approval;
 public sealed record DecisionInput(int Version, string? Reason = null);
 
 /// <summary>Freigeben, Ablehnen, Ausnahme, Notfreigabe, Kenntnisnahme. Wer was darf, entscheidet allein <see cref="DecisionRules"/>.</summary>
-internal sealed class ApprovalService(Db db, ApprovalPeers peers, IReauthentication reauthentication, ApprovalMessages messages, IAuditLog audit, IEventLog log, IEventHub events, IStamps stamps, Clock clock) : IApprovals
+internal sealed class ApprovalService(Db db, ApprovalPeers peers, IReauthentication reauthentication, ShipmentNotifier notifier, IAuditLog audit, IEventLog log, IEventHub events, IStamps stamps, Clock clock) : IApprovals
 {
     private const int MaxReason = 1000;
 
@@ -43,16 +43,24 @@ internal sealed class ApprovalService(Db db, ApprovalPeers peers, IReauthenticat
     public async Task InspectedAsync(DbTx tx, string shipmentId)
     {
         var c = await ApprovalCase.LoadAsync(tx, peers, shipmentId) ?? throw CommonErrors.NotFound.Error();
+        if (c.Shipment.State == ShipmentState.Available)
+        {
+            // Die Freigabe eines Menschen trägt weiter. Die des Servers galt nur, solange nichts auffiel; ohne diesen Schritt läge die Sendung bereit, und niemand bekäme sie.
+            if (c.ValidApproval is not null || !c.IsJudged) return;
+            var again = await peers.Flow.MoveAsync(tx, shipmentId, ShipmentState.Available, ShipmentState.AwaitingApproval, Actor.System(), new ShipmentReason(ApprovalStates.Noticed));
+            await notifier.WaitingAsync(tx, again, c.Route);
+            return;
+        }
         if (c.Shipment.State != ShipmentState.AwaitingApproval) throw ShipmentsErrors.State.With(("state", EnumText.Of(c.Shipment.State)));
         if (c.Route.Approval != Routes.RouteApproval.WhenNotice || !c.IsIntact || !c.IsUnremarkable)
         {
-            await messages.WaitingAsync(tx, c);
+            await notifier.WaitingAsync(tx, c.Shipment, c.Route);
             return;
         }
         var server = Actor.System();
         await AddAsync(tx, c, server, DecisionKind.Approved, Side.Management, null, null, own: false);
         await AuditAsync(tx, c, server, "approval.automatic", new { route = c.Route.Name });
-        await peers.Flow.MoveAsync(tx, shipmentId, ShipmentState.AwaitingApproval, ShipmentState.Available, server, new ShipmentReason("approval.state.automatic"));
+        await peers.Flow.MoveAsync(tx, shipmentId, ShipmentState.AwaitingApproval, ShipmentState.Available, server, new ShipmentReason(ApprovalStates.Automatic));
     }
 
     /// <summary>Gibt eine wartende Sendung frei.</summary>
@@ -72,9 +80,7 @@ internal sealed class ApprovalService(Db db, ApprovalPeers peers, IReauthenticat
             var represented = DecisionRules.OnBehalfOf(c, access);
             await AddAsync(tx, c, access.Actor, DecisionKind.Declined, access.Side!.Value, represented, reason, own: false);
             await AuditAsync(tx, c, access.Actor, "approval.declined", new { reason, onBehalfOf = represented?.Name });
-            var moved = await peers.Flow.MoveAsync(tx, shipmentId, c.Shipment.State, ShipmentState.Declined, access.Actor, StateReason("approval.state.declined", access, represented, reason));
-            await messages.DeclinedAsync(tx, c, access.Actor, reason!);
-            return moved;
+            return await peers.Flow.MoveAsync(tx, shipmentId, c.Shipment.State, ShipmentState.Declined, access.Actor, StateReason("approval.state.declined", access, represented, reason));
         }, ct);
     }
 
@@ -93,7 +99,7 @@ internal sealed class ApprovalService(Db db, ApprovalPeers peers, IReauthenticat
             await peers.Flow.MoveAsync(tx, shipmentId, ShipmentState.Held, ShipmentState.AwaitingApproval, access.Actor, StateReason("approval.state.exception", access, null, reason));
             var waiting = await UnchangedAsync(tx, c);
             if (DecisionRules.Approve(waiting, access) is null) return await ReleaseAsync(tx, waiting, access, DecisionKind.Approved, reason);
-            await messages.WaitingAsync(tx, waiting);
+            await notifier.WaitingAsync(tx, waiting.Shipment, waiting.Route);
             return waiting.Shipment;
         }, ct);
     }
@@ -138,15 +144,13 @@ internal sealed class ApprovalService(Db db, ApprovalPeers peers, IReauthenticat
         await AddAsync(tx, c, access.Actor, kind, access.Side!.Value, represented, reason, own);
         await AuditAsync(tx, c, access.Actor, emergency ? "approval.emergency" : "approval.approved", new { reason, onBehalfOf = represented?.Name, own });
         if (emergency) await peers.Flow.NoteAsync(tx, c.Shipment.Id, access.Actor, "emergency", new Dictionary<string, object?> { ["comment"] = reason });
-        var moved = await peers.Flow.MoveAsync(tx, c.Shipment.Id, ShipmentState.AwaitingApproval, ShipmentState.Available, access.Actor, StateReason(emergency ? "approval.state.emergency" : "approval.state.approved", access, represented, reason));
+        var moved = await peers.Flow.MoveAsync(tx, c.Shipment.Id, ShipmentState.AwaitingApproval, ShipmentState.Available, access.Actor, StateReason(emergency ? ApprovalStates.Emergency : "approval.state.approved", access, represented, reason));
         await UnchangedAsync(tx, c);
         if (emergency)
         {
             await log.AppendAsync(tx, Event("approval.emergency", EventSeverity.Warning, c, access.Actor, reason));
-            await messages.EmergencyAsync(tx, c, access.Actor, reason!);
             events.PublishAfter(tx, "notices", new { refresh = true });
         }
-        await messages.ReadyAsync(tx, c, access.Actor);
         return moved;
     }
 

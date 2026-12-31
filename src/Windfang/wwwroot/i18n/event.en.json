@@ -1,7 +1,6 @@
 {
   "event.approval.acknowledged": "{person} acknowledged the emergency release for {number} on the route “{route}”",
   "event.approval.emergency": "{person} gave an emergency release for {number} on the route “{route}”",
-  "event.inspection.lateThreat": "Shipment {number} had already been collected. With new signatures, “{scanner}” found something in it: {threat}",
   "event.inspection.threat": "“{scanner}” found something in shipment {number}: {threat}",
   "event.scanner.failed": "The scanner “{scanner}” is not ready. {reason}",
   "event.scanner.recovered": "The scanner “{scanner}” is ready again",

@@ -28,7 +28,6 @@
   "events.status.resolved": "Resolved",
   "events.type.approval.acknowledged": "Emergency release acknowledged",
   "events.type.approval.emergency": "Emergency release",
-  "events.type.inspection.lateThreat": "Late finding in something collected",
   "events.type.inspection.threat": "Finding during the check",
   "events.type.scanner.failed": "Scanner not ready",
   "events.type.scanner.recovered": "Scanner ready again",

@@ -122,7 +122,6 @@ public sealed class InspectionFlowTests
     public async Task New_signatures_check_waiting_and_collected_shipments_again_and_a_late_finding_stops_them(DatabaseKind kind)
     {
         await using var s = await InspectionServer.StartAsync(kind, new RouteInput { Approval = RouteApproval.WhenNotice });
-        await s.Server.CreatePersonAsync("frank", [Side.Plant], await s.Server.BuiltInRoleAsync(BuiltInRoles.Approver));
         var (good, bad, collected, erased) = (await s.SubmitAsync("gut.csv", Recipe), await s.SubmitAsync("schlecht.csv", Recipe + "9;Zucker\n"), await s.SubmitAsync("abgeholt.csv", Recipe + "9;Zucker\n"), await s.SubmitAsync("weg.csv", Recipe + "9;Zucker\n"));
         foreach (var id in new[] { good, bad, collected, erased }) await s.UntilAsync(id, ShipmentState.Available);
         await s.Server.Db.WriteAsync(async tx =>
@@ -141,9 +140,6 @@ public sealed class InspectionFlowTests
         Assert.Equal(ShipmentState.Available, s.Shipment(good).State);
         Assert.Equal([InspectionCause.NewSignatures, InspectionCause.Submitted], (await s.RunsAsync(good)).Select(r => r.Cause));
         Assert.Equal((ShipmentState.Collected, 1), (s.Shipment(erased).State, (await s.RunsAsync(erased)).Count)); // was nicht mehr da ist, kann niemand prüfen
-        // Freigeber erfahren es, und für das Abgeholte gibt es ein ernstes Ereignis
-        Assert.Equal(2, await s.Server.Db.ReadAsync(r => r.ScalarAsync<long>("SELECT COUNT(*) FROM mails WHERE kind = 'lateThreat'")));
-        Assert.Equal(["critical"], await s.Server.Db.ReadAsync(r => r.QueryAsync<string>("SELECT severity FROM operational_events WHERE type = 'inspection.lateThreat'")));
     }
 
     [DbTheory]

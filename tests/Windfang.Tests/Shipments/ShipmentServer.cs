@@ -49,6 +49,7 @@ internal sealed class ShipmentServer : IAsyncDisposable
     public async Task<IAccess> PersonAsync(string role, Side side, string suffix = "")
     {
         var user = await Fixture.CreatePersonAsync($"{role}-{EnumText.Of(side)}{suffix}", [side], await Fixture.BuiltInRoleAsync(role));
+        await Db.WriteAsync(tx => tx.ExecuteAsync("UPDATE security_users SET email = @mail WHERE id = @Id", new { mail = $"{role}{suffix}@werk.example", user.Id }));
         return (await Fixture.Get<IAccessFactory>().ForUserAsync(user.Id, side))!;
     }
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Text;
+using IctBaden.Inspection;
 using Microsoft.Extensions.DependencyInjection;
 using Windfang.Core;
 using Windfang.Core.Data;
@@ -43,9 +44,12 @@ internal sealed class InspectionServer : IAsyncDisposable
     /// <summary>Mit einem echten <c>clamd</c> statt des Nachbaus. Wie alt dessen Signaturen sind, ist hier gleich; geprüft wird bis 2 MB, damit die Grenze leicht zu überschreiten ist.</summary>
     public static Task<InspectionServer> StartRealAsync(string address, RouteInput route) => StartAsync(DatabaseKind.Sqlite, route, new ScannerConfig { MaxMegabytes = 2, WarnDays = 365, MaxDays = 365, ConnectSeconds = 60 }, address);
 
-    private static async Task<InspectionServer> StartAsync(DatabaseKind kind, RouteInput? route, ScannerConfig? config, string? address)
+    /// <summary>Alle Module echt, nur die Dateiprüfung sagt, was der Test vorgibt. Abgeschickt wird über <see cref="ShipmentService"/>.</summary>
+    public static Task<InspectionServer> StartWholeAsync(DatabaseKind kind, RouteInput route, FakeInspector inspector) => StartAsync(kind, route, null, null, s => s.AddSingleton(Quick).AddSingleton<IFileInspector>(inspector));
+
+    private static async Task<InspectionServer> StartAsync(DatabaseKind kind, RouteInput? route, ScannerConfig? config, string? address, Action<IServiceCollection>? services = null)
     {
-        var server = await WindfangFixture.StartAsync(kind, services: Replicas);
+        var server = await WindfangFixture.StartAsync(kind, services: services ?? Replicas);
         var result = new InspectionServer(server) { Clamd = new ClamdReplica(() => server.Time.GetUtcNow()) };
         try
         {

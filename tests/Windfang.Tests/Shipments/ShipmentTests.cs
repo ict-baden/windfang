@@ -325,7 +325,8 @@ public sealed class ShipmentTests
             foreach (var mail in mails)
             {
                 var body = TextArgs.Get(server.Fixture.Get<ITexts>(), language, mail.SubjectKey.Replace(".subject", ".body", StringComparison.Ordinal), WindfangJson.Read<Dictionary<string, object?>>(mail.Args));
-                Assert.Contains("Rezept 12", body);
+                Assert.Contains("Neue Sorte", body);
+                Assert.Contains("Rezept 12", TextArgs.Get(server.Fixture.Get<ITexts>(), language, mail.SubjectKey, WindfangJson.Read<Dictionary<string, object?>>(mail.Args)));
                 Assert.Matches("W-10[0-9]{2}", body);
                 Assert.DoesNotContain("shipments.", body);
                 Assert.DoesNotContain("{", body);

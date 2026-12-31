@@ -1,7 +1,6 @@
 {
   "event.approval.acknowledged": "{person} 确认知悉了通道“{route}”上 {number} 的紧急放行",
   "event.approval.emergency": "{person} 对通道“{route}”上的 {number} 进行了紧急放行",
-  "event.inspection.lateThreat": "传送件 {number} 已被领取。病毒库更新后，“{scanner}”在其中发现：{threat}",
   "event.inspection.threat": "“{scanner}”在传送件 {number} 中发现：{threat}",
   "event.scanner.failed": "扫描器“{scanner}”未就绪。{reason}",
   "event.scanner.recovered": "扫描器“{scanner}”已恢复就绪",

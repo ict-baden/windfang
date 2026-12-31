@@ -23,7 +23,7 @@ public sealed class ApprovalTests
         await MailServerAsync(gate);
         var sent = await gate.SendAsync();
         Assert.Equal(ShipmentState.AwaitingApproval, sent.State);
-        Assert.Equal(["shipmentWaiting: frank, greta @plant #/freigeben/" + sent.Id], await MailsAsync(gate));
+        Assert.Equal(["waiting: frank, greta @plant #/freigeben/" + sent.Id], await MailsAsync(gate));
         Assert.Equal(ReleaseRefusal.NotAvailable, (await gate.CheckAsync(sent.Id)).Refusal);
 
         await gate.Approvals.ApproveAsync(await gate.AsAsync("frank"), sent.Id, new DecisionInput(sent.Version - 1)).Throws(ApprovalErrors.Outdated);
@@ -36,7 +36,7 @@ public sealed class ApprovalTests
         Assert.Equal((ShipmentState.Available, "approval.state.approved", "Mit Lena besprochen."), (ready.State, ready.StateReason!.Key, ready.StateReason.Comment));
         var decision = Assert.Single(await gate.DecisionsAsync(sent.Id));
         Assert.Equal((DecisionKind.Approved, gate["frank"], (PrincipalRef?)null, Side.Plant, false, sent.ManifestSha256!), (decision.Kind, decision.Person, decision.OnBehalfOf, decision.Side, decision.Own, decision.ManifestSha256));
-        Assert.Equal(["shipmentReady: lena @office #/sendungen/" + sent.Id, "shipmentReady: nora, paul @plant #/abholen"], (await MailsAsync(gate)).Skip(1).Order());
+        Assert.Equal(["available: nora, paul @plant #/abholen", "released: lena @office #/sendungen/" + sent.Id], (await MailsAsync(gate)).Skip(1).Order());
         Assert.Contains("approval.approved", await AuditAsync(gate));
         await gate.Approvals.ApproveAsync(await gate.AsAsync("greta"), sent.Id, new DecisionInput(ready.Version)).Throws(ShipmentsErrors.State);
 
@@ -97,8 +97,67 @@ public sealed class ApprovalTests
         Assert.Equal("common.required", error.Fields!["reason"].Single().Key);
         await gate.Approvals.DeclineAsync(await gate.AsAsync("frank"), sent.Id, new DecisionInput(sent.Version, "Falsche Linie"));
         Assert.Equal(ShipmentState.Declined, (await gate.Shipments.NowAsync(sent.Id)).State);
-        Assert.Contains("shipmentDeclined: lena @office #/sendungen/" + sent.Id, await MailsAsync(gate));
+        Assert.Equal(["waiting: frank, greta @plant #/freigeben/" + sent.Id, "declined: lena @office #/sendungen/" + sent.Id], await MailsAsync(gate));
         Assert.Equal(ReleaseRefusal.NotAvailable, (await gate.CheckAsync(sent.Id)).Refusal);
+    }
+
+    /// <summary>Wer an einer Strecke mehrere Rollen hat, bekommt je Vorgang trotzdem nur eine Mail: die, bei der er etwas tun kann.</summary>
+    [Fact]
+    public async Task Nobody_gets_two_mails_about_the_same_event()
+    {
+        await using var gate = await Gate.OpenAsync(route: r => r with { EmergencyAllowed = true, OfficeDecides = true });
+        await MailServerAsync(gate);
+        // olga gibt ab, prüft, gibt frei und holt ab
+        var roles = new List<string>();
+        foreach (var role in new[] { BuiltInRoles.Sender, BuiltInRoles.Inspector, BuiltInRoles.Approver, BuiltInRoles.Collector }) roles.Add(await gate.Server.BuiltInRoleAsync(role));
+        var olga = await gate.AddAsync("olga", Side.Plant, [.. roles]);
+        var seen = 0;
+        async Task<string> OlgaAsync()
+        {
+            var mails = await MailsAsync(gate);
+            var hers = mails.Skip(seen).Where(m => m.Contains("olga", StringComparison.Ordinal)).Select(m => m.Split(':')[0]).ToList();
+            seen = mails.Count;
+            return string.Join(' ', hers);
+        }
+
+        var own = await gate.Shipments.SendAsync(gate.Route.Id, olga);
+        Assert.Equal("", await OlgaAsync()); // Eigenes gibt sie nicht frei, also wartet sie auch nicht auf sich
+        await gate.Approvals.EmergencyAsync(await gate.AsAsync("nora"), own.Id, new DecisionInput(own.Version, "Linie steht"), new ReauthenticationProof(WindfangFixture.Password, null));
+        Assert.Equal("emergency", await OlgaAsync());
+        await gate.Server.Db.WriteAsync(tx => gate.Shipments.MoveAsync(tx, own.Id, ShipmentState.Available, ShipmentState.Rejected, Actor.System(), new ShipmentReason("shipments.reason.blocked")));
+        Assert.Equal("lateFinding", await OlgaAsync());
+        gate.Inspections.Judge = _ => Verdict.Unchecked;
+        await gate.Shipments.SendAsync(gate.Route.Id, olga);
+        Assert.Equal("decide", await OlgaAsync());
+        gate.Inspections.Judge = _ => Verdict.Allowed;
+        var normal = await gate.Shipments.SendAsync(gate.Route.Id, olga);
+        await gate.Approvals.ApproveAsync(await gate.AsAsync("frank"), normal.Id, new DecisionInput(normal.Version));
+        Assert.Equal("available", await OlgaAsync());
+    }
+
+    /// <summary>Lag etwas ohne menschliche Freigabe bereit und bemerkt eine spätere Prüfung doch etwas, wartet es auf jemanden, statt unabholbar bereitzuliegen.</summary>
+    [DbTheory]
+    public async Task A_later_notice_sends_an_automatic_release_back_for_approval(DatabaseKind kind)
+    {
+        await using var gate = await Gate.OpenAsync(kind, r => r with { Approval = RouteApproval.WhenNotice });
+        await MailServerAsync(gate);
+        var (automatic, asked) = (await gate.SendAsync(), await gate.SendAsync());
+        Assert.Equal((ShipmentState.Available, "approval.state.automatic"), (automatic.State, automatic.StateReason!.Key));
+        Task AgainAsync(string id) => gate.Server.Db.WriteAsync(tx => gate.Server.Get<IInspections>().EnqueueAsync(tx, id, InspectionCause.NewSignatures));
+        await AgainAsync(automatic.Id);
+        Assert.Equal(ShipmentState.Available, (await gate.Shipments.NowAsync(automatic.Id)).State); // weiter unauffällig: nichts ändert sich
+
+        gate.Inspections.Judge = _ => Verdict.Notice;
+        await AgainAsync(automatic.Id);
+        var waiting = await gate.Shipments.NowAsync(automatic.Id);
+        Assert.Equal((ShipmentState.AwaitingApproval, "approval.state.noticed"), (waiting.State, waiting.StateReason!.Key));
+        Assert.Equal(ReleaseRefusal.NotAvailable, (await gate.CheckAsync(automatic.Id)).Refusal);
+        Assert.Equal("waiting: frank, greta @plant #/freigeben/" + automatic.Id, (await MailsAsync(gate))[^1]);
+        await gate.Approvals.ApproveAsync(await gate.AsAsync("frank"), automatic.Id, new DecisionInput(waiting.Version));
+        await AgainAsync(automatic.Id);
+        Assert.Equal(ShipmentState.Available, (await gate.Shipments.NowAsync(automatic.Id)).State); // ein Mensch hat den Hinweis gesehen
+        Assert.NotNull((await gate.CheckAsync(automatic.Id)).Ticket);
+        Assert.Equal(ShipmentState.Available, (await gate.Shipments.NowAsync(asked.Id)).State);
     }
 
     [DbTheory]
@@ -168,7 +227,7 @@ public sealed class ApprovalTests
         gate.Inspections.Current = false; // auch hier zählt der Stand der Signaturen
         Assert.Equal(ReleaseRefusal.Outdated, (await gate.CheckAsync(sent.Id)).Refusal);
         gate.Inspections.Current = true;
-        Assert.Contains("emergencyRelease: frank, greta @plant #/freigeben/" + sent.Id, await MailsAsync(gate));
+        Assert.Equal(["emergency: frank, greta @plant #/freigeben/" + sent.Id, "available: paul @plant #/abholen", "released: lena @office #/sendungen/" + sent.Id], (await MailsAsync(gate)).TakeLast(3));
         Assert.Contains("emergency", gate.Shipments.Notes.Where(n => n.ShipmentId == sent.Id).Select(n => n.Kind));
 
         async Task<string[]> NoticesAsync(string name) => [.. (await gate.Server.Get<NoticeService>().GetAsync(new NoticeContext(await gate.AsAsync(name), false))).Select(n => n.Key!)];
@@ -299,7 +358,7 @@ public sealed class ApprovalTests
         Assert.True(access.HasOnRoute(gate.Route.Id, RouteRight.Approve));
         await deputies.CreateAsync(access, new DeputyInput(gate["viktor"].Id, null, now.AddDays(1))).Throws(CommonErrors.Forbidden); // nicht weiterreichen
         var second = await gate.SendAsync();
-        Assert.Contains($"shipmentWaiting: frank, greta, paul @plant #/freigeben/{second.Id}", await MailsAsync(gate)); // auch die Vertretung erfährt es
+        Assert.Contains($"waiting: frank, greta, paul @plant #/freigeben/{second.Id}", await MailsAsync(gate)); // auch die Vertretung erfährt es
         await gate.Approvals.ApproveAsync(access, sent.Id, new DecisionInput(sent.Version));
         Assert.Equal((paul, gate["frank"]), (await gate.DecisionsAsync(sent.Id)).Single() is var d ? (d.Person, d.OnBehalfOf!) : default);
         Assert.Equal("approval.state.approvedFor", (await gate.Shipments.NowAsync(sent.Id)).StateReason!.Key);
@@ -370,14 +429,14 @@ public sealed class ApprovalTests
     {
         var names = (await gate.Server.Db.ReadAsync(r => r.QueryAsync<Name>("SELECT id, user_name FROM security_users"))).ToDictionary(n => n.Id, n => n.UserName);
         var rows = await gate.Server.Db.ReadAsync(r => r.QueryAsync<Mail>("SELECT * FROM mails ORDER BY id"));
-        return [.. rows.Select(m => $"{m.Kind}: {string.Join(", ", WindfangJson.Read<List<MailRecipient>>(m.Recipients)!.Select(t => names[t.UserId!]).Order())} @{m.LinkSide} {m.Link}")];
+        return [.. rows.Select(m => $"{m.SubjectKey.Split('.')[2]}: {string.Join(", ", WindfangJson.Read<List<MailRecipient>>(m.Recipients)!.Select(t => names[t.UserId!]).Order())} @{m.LinkSide} {m.Link}")];
     }
 
     private static async Task<string> AuditAsync(Gate gate) => string.Join(' ', await gate.Server.Db.ReadAsync(r => r.QueryAsync<string>("SELECT action FROM audit_log")));
 
     private sealed class Mail
     {
-        public string Kind { get; set; } = "";
+        public string SubjectKey { get; set; } = "";
         public string Recipients { get; set; } = "";
         public string? Link { get; set; }
         public string? LinkSide { get; set; }

@@ -22,9 +22,8 @@ public sealed class ApprovalModule : IModule
         services.AddSingleton<IApprovals>(s => s.GetRequiredService<ApprovalService>());
         services.AddSingleton<IReleaseGate, ReleaseGate>();
         services.AddSingleton<ReleaseDesk>();
-        services.AddSingleton(s => new ApprovalMessages(s.GetRequiredService<ApprovalPeers>(), s.GetRequiredService<IRouteRights>(), s.GetRequiredService<IAccessFactory>(), s.GetRequiredService<IMailQueue>(), s.GetRequiredService<ISettings>(), s.GetRequiredService<Clock>()));
         services.AddSingleton(s => new ApprovalDesk(s.GetRequiredService<Db>(), s.GetRequiredService<ApprovalPeers>(), s.GetRequiredService<IEvidence>()));
-        services.AddSingleton(s => new DeputyService(s.GetRequiredService<Db>(), s.GetRequiredService<IRouteRights>(), s.GetRequiredService<ApprovalMessages>(), s.GetRequiredService<IAuditLog>(), s.GetRequiredService<Clock>()));
+        services.AddSingleton(s => new DeputyService(s.GetRequiredService<Db>(), s.GetRequiredService<IRouteRights>(), s.GetRequiredService<IMailQueue>(), s.GetRequiredService<ISettings>(), s.GetRequiredService<IAuditLog>(), s.GetRequiredService<Clock>()));
         services.AddNoticeSource<ApprovalNotices>();
         services.AddEventTypes("approval.emergency", "approval.acknowledged");
     }

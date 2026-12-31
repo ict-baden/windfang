@@ -22,7 +22,7 @@ namespace Windfang.Core.Inspection;
 /// Signaturen gibt.
 /// </summary>
 internal sealed class InspectionQueue(
-    Db db, InspectionService inspections, ScannerPool pool, IFileInspector inspector, IRoutes routes, IRouteRights rights, IMailQueue mails, IEventLog eventLog, IEventHub events,
+    Db db, InspectionService inspections, ScannerPool pool, IFileInspector inspector, IRoutes routes, IEventLog eventLog, IEventHub events,
     InspectionSignal signal, Clock clock, IServiceProvider services, ILogger<InspectionQueue> log, InspectionTimes? times = null) : BackgroundService
 {
     /// <summary>So oft darf der Server bei derselben Prüfung ausfallen; danach gilt die Datei als Ursache.</summary>
@@ -411,9 +411,13 @@ internal sealed class InspectionQueue(
             if (next == ShipmentState.AwaitingApproval) await Approvals.InspectedAsync(tx, id);
             return;
         }
-        if (verdict == Verdict.Blocked) await LateAsync(tx, work, shipment, judgement);
-        // Vorher prüfbar, jetzt nicht mehr: Die Freigabe galt für eine vollständige Prüfung
-        else if (!failed && verdict == Verdict.Unchecked && shipment.State == ShipmentState.Available && await WasBetterAsync(tx, runs)) await Flow.MoveAsync(tx, id, ShipmentState.Available, ShipmentState.Held, Actor.System(), reason);
+        if (verdict == Verdict.Blocked) await LateAsync(tx, shipment, judgement);
+        else if (!failed && shipment.State == ShipmentState.Available)
+        {
+            // Vorher prüfbar, jetzt nicht mehr: Die Freigabe galt für eine vollständige Prüfung
+            if (verdict == Verdict.Unchecked && await WasBetterAsync(tx, runs)) await Flow.MoveAsync(tx, id, ShipmentState.Available, ShipmentState.Held, Actor.System(), reason);
+            else await Approvals.InspectedAsync(tx, id);
+        }
     }
 
     private static Scan Restore(ScanRow row, HashSet<string> required) => new(row.Scanner, row.ScannerName, required.Contains(row.Scanner), new ScanResult(EnumText.Parse<ScanOutcome>(row.Outcome), row.Threat, row.Reason,
@@ -432,7 +436,7 @@ internal sealed class InspectionQueue(
     /// <summary>
     /// Sperrt, was schon weiter war. Ein Regelverstoß kann dabei nur aus inzwischen strengeren Regeln folgen: Er hält Bereitliegendes auf, macht Abgeholtes aber nicht im Nachhinein verdächtig.
     /// </summary>
-    private async Task LateAsync(DbTx tx, Work work, ShipmentInfo shipment, Judgement judgement)
+    private async Task LateAsync(DbTx tx, ShipmentInfo shipment, Judgement judgement)
     {
         if (shipment.State == ShipmentState.Collected && !judgement.Threat) return;
         if (shipment.State is ShipmentState.AwaitingApproval or ShipmentState.Held) // von dort führt der Weg nur über die Prüfung
@@ -441,35 +445,6 @@ internal sealed class InspectionQueue(
             await Flow.MoveAsync(tx, shipment.Id, ShipmentState.Checking, ShipmentState.Rejected, Actor.System(), judgement.Reason);
         }
         else if (shipment.State is ShipmentState.Available or ShipmentState.Collected) await Flow.MoveAsync(tx, shipment.Id, shipment.State, ShipmentState.Rejected, Actor.System(), judgement.Reason);
-        else return;
-        if (!judgement.Threat) return;
-        var collected = shipment.State == ShipmentState.Collected;
-        if (collected)
-        {
-            await eventLog.AppendAsync(tx, new OperationalEvent("inspection", "inspection.lateThreat", EventSeverity.Critical) { Args = Named(shipment, judgement), Subject = new EventSubject("shipment", shipment.Id, shipment.Number) });
-        }
-        await NotifyAsync(tx, work, shipment, judgement, collected);
-    }
-
-    /// <summary>Später Fund: Absender, Freigeber und alle, die schon abgeholt haben, erfahren es, jeder mit einem Verweis auf seine Seite.</summary>
-    private async Task NotifyAsync(DbTx tx, Work work, ShipmentInfo shipment, Judgement judgement, bool collected)
-    {
-        var told = new HashSet<string>(StringComparer.Ordinal);
-        var collectors = await tx.QueryAsync<string>("SELECT DISTINCT u.id FROM pickups p JOIN security_users u ON u.id = p.actor_id WHERE p.shipment_id = @Id AND u.status = 'active'", new { shipment.Id });
-        await SendAsync(collectors, work.Route.To);
-        if (shipment.Sender is { Kind: ActorKind.User, Id: { } sender }) await SendAsync([sender], work.Route.From);
-        await SendAsync((await rights.HoldersAsync(tx, work.Route.Id, RouteRight.Approve)).Select(p => p.Id), Side.Plant);
-
-        async Task SendAsync(IEnumerable<string> people, Side side)
-        {
-            var to = people.Where(told.Add).Select(id => new MailRecipient { UserId = id }).ToList();
-            if (to.Count == 0) return;
-            await mails.EnqueueAsync(tx, new MailMessage
-            {
-                Kind = "lateThreat", To = to, SubjectKey = "mail.lateThreat.subject", BodyKey = collected ? "mail.lateThreat.collected" : "mail.lateThreat.body", Args = new Dictionary<string, object?>(Named(shipment, judgement)) { ["route"] = work.Route.Name },
-                Link = "#/sendungen/" + shipment.Id, LinkSide = side,
-            });
-        }
     }
 
     private Task ReportThreatAsync(DbTx tx, Work work, Judgement judgement) =>

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using Windfang.Core.Approval;
 using Windfang.Core.Data;
 using Windfang.Core.Operations;
 using Windfang.Core.Routes;
@@ -23,12 +24,12 @@ internal static class ShipmentEvents
 }
 
 /// <summary>
-/// Sagt den Beteiligten, was mit einer Sendung geschehen ist: per Mail über die Warteschlange des Fundaments und als Betriebsereignis, aus dem Verwalter Alarme machen können. Wartet eine
-/// Sendung auf Freigabe, erfahren es die Freigeber vom Modul <c>approval</c>. Wer etwas selbst getan hat, bekommt darüber keine Mail.
+/// Sagt den Beteiligten, was mit einer Sendung geschehen ist: per Mail über die Warteschlange des Fundaments und als Betriebsereignis, aus dem Verwalter Alarme machen können. Alle Mails zu
+/// Sendungen entstehen hier und nur hier. Je Vorgang bekommt jeder höchstens eine: Wer mehrere Rollen hat, bekommt die, bei der er etwas tun kann. Wer selbst gehandelt hat, bekommt keine.
 /// </summary>
-internal sealed class ShipmentNotifier(IMailQueue mails, IEventLog log, ISettings settings, IRouteRights rights)
+internal sealed class ShipmentNotifier(IMailQueue mails, IEventLog log, ISettings settings, IRouteRights rights, IAccessFactory accesses, Clock clock)
 {
-    /// <summary>Reiht alles in der Transaktion des Übergangs ein.</summary>
+    /// <summary>Reiht alles in der Transaktion des Übergangs ein. Ob eine geprüfte Sendung auf jemanden wartet, weiß erst das Modul <c>approval</c>; es ruft dann <see cref="WaitingAsync"/>.</summary>
     public async Task MovedAsync(DbTx tx, ShipmentInfo before, ShipmentInfo after, RouteInfo? route, Actor actor)
     {
         var late = after.State == ShipmentState.Rejected && before.State is ShipmentState.Available or ShipmentState.Collected;
@@ -41,66 +42,113 @@ internal sealed class ShipmentNotifier(IMailQueue mails, IEventLog log, ISetting
                 Args = new Dictionary<string, object?> { ["number"] = after.Number, ["route"] = route?.Name ?? "", ["reason"] = new LocalizedText(after.StateReason!.Key, after.StateReason.Args) }, Actor = actor.ToRef(), Subject = new EventSubject("shipment", after.Id, after.Number),
             });
         }
-        if (route is null || !(await settings.GetAsync<MailSettings>(tx)).IsConfigured) return;
+        if (route is null) return;
 
-        Task<IReadOnlyList<PrincipalInfo>> Holders(RouteRight right) => rights.HoldersAsync(tx, route.Id, right);
-        string[] sender = after.Sender is { Kind: ActorKind.User, Id: { } id } ? [id] : [];
+        var letters = new Letters(tx, after, route, actor.Id);
         switch (after.State)
         {
             case ShipmentState.Available:
-                await SendAsync("released", route.From, sender);
-                await SendAsync("available", route.To, Ids(await Holders(RouteRight.Collect)));
+                if (after.StateReason?.Key == ApprovalStates.Emergency) await ToDecidersAsync(letters, "emergency", RouteRight.Approve);
+                await SendAsync(letters, "available", route.To, Ids(await rights.HoldersAsync(tx, route.Id, RouteRight.Collect)), "#/abholen");
+                await SendAsync(letters, "released", route.From, letters.Sender);
                 break;
             case ShipmentState.Held when content:
-                await SendAsync("held", route.From, sender);
-                await SendAsync("decide", Side.Plant, Ids(await Holders(RouteRight.Inspect)));
+                await ToDecidersAsync(letters, "decide", RouteRight.Inspect);
+                await SendAsync(letters, "held", route.From, letters.Sender);
                 break;
             case ShipmentState.Rejected when late:
-                await SendAsync("lateFinding", route.From, sender);
-                await SendAsync("lateFinding", Side.Plant, Ids(await Holders(RouteRight.Approve)).Except(sender));
-                await SendAsync("lateFinding", route.To, await tx.QueryAsync<string>("SELECT DISTINCT actor_id FROM pickups WHERE shipment_id = @Id AND actor LIKE 'user|%'", new { after.Id }));
+                await SendAsync(letters, "lateFinding", route.To, await tx.QueryAsync<string>("SELECT DISTINCT actor_id FROM pickups WHERE shipment_id = @Id AND actor LIKE 'user|%'", new { after.Id }));
+                await SendAsync(letters, "lateFinding", route.From, letters.Sender);
+                await ToDecidersAsync(letters, "lateFinding", RouteRight.Approve);
                 break;
-            case ShipmentState.Rejected:
-                await SendAsync("rejected", route.From, sender);
-                break;
-            case ShipmentState.Declined:
-                await SendAsync("declined", route.From, sender);
-                break;
-            case ShipmentState.Recalled:
-                await SendAsync("recalled", route.From, sender);
-                break;
-            case ShipmentState.Expired:
-                await SendAsync("expired", route.From, sender);
+            case ShipmentState.Rejected or ShipmentState.Declined or ShipmentState.Recalled or ShipmentState.Expired:
+                await SendAsync(letters, EnumText.Of(after.State), route.From, letters.Sender);
                 break;
         }
+    }
 
-        static IEnumerable<string> Ids(IEnumerable<PrincipalInfo> people) => people.Select(p => p.Id);
+    /// <summary>Eine geprüfte Sendung wartet auf einen Menschen. Der Absender gehört nur dazu, wenn er sie selbst freigeben darf.</summary>
+    public async Task WaitingAsync(DbTx tx, ShipmentInfo shipment, RouteInfo route)
+    {
+        var letters = new Letters(tx, shipment, route, null);
+        if (!route.OwnAllowed) letters.Told.UnionWith(letters.Sender);
+        await ToDecidersAsync(letters, "waiting", RouteRight.Approve);
+    }
 
-        async Task SendAsync(string about, Side side, IEnumerable<string> to)
+    /// <summary>
+    /// Alle, die an der Strecke entscheiden können, jeder mit einem Verweis auf die Seite, auf der er es tut; beim Freigeben samt laufender Vertretungen. Im Zweifel die Anlagenseite, dort geht es immer.
+    /// </summary>
+    private async Task ToDecidersAsync(Letters letters, string about, RouteRight right)
+    {
+        var (tx, route) = (letters.Tx, letters.Route);
+        var people = (await rights.HoldersAsync(tx, route.Id, right)).ToDictionary(p => p.Id, p => p.Name, StringComparer.Ordinal);
+        if (right == RouteRight.Approve && people.Count > 0)
         {
-            var people = to.Where(p => p != actor.Id).Distinct(StringComparer.Ordinal).Select(p => new MailRecipient { UserId = p }).ToList();
-            if (people.Count == 0) return;
-            await mails.EnqueueAsync(tx, new MailMessage
-            {
-                Kind = "shipment", To = people, SubjectKey = $"shipments.mail.{about}.subject", BodyKey = $"shipments.mail.{about}.body", Args = Args(), Link = "#/sendungen/" + after.Id, LinkSide = side,
-            });
+            var deputies = await tx.QueryAsync<Person>(
+                """
+                SELECT DISTINCT u.id, u.display_name FROM approval_deputies d JOIN security_users u ON u.id = d.deputy_id
+                WHERE d.person_id {IN people} AND d.starts_at <= @now AND d.ends_at > @now AND u.status = 'active'
+                """, new { people = JsonList.Of(people.Keys), now = clock.Now });
+            foreach (var deputy in deputies) people.TryAdd(deputy.Id, deputy.DisplayName);
         }
-
-        Dictionary<string, object?> Args() => new()
+        var office = new List<string>();
+        var plant = new List<string>();
+        foreach (var (id, name) in people)
         {
-            ["number"] = after.Number,
-            ["until"] = after.ExpiresAt is { } until ? new { time = until } : null,
-            ["details"] = new
-            {
-                lines = new object?[]
-                {
-                    Line("subject", after.Subject), Line("route", route.Name), Line("sender", after.Sender.Name),
-                    after.StateReason is { } reason && after.State is ShipmentState.Held or ShipmentState.Rejected ? Line("reason", new LocalizedText(reason.Key, reason.Args)) : null,
-                    after.StateReason?.Comment is { } comment ? Line("comment", comment) : null,
-                }.Where(l => l is not null).ToArray(),
-            },
+            var decidesInPlant = !route.OfficeDecides || (await accesses.ForAsync(tx, new PrincipalRef(id, name, ActorKind.User), Side.Plant))?.HasOnRoute(route.Id, right) == true;
+            (decidesInPlant ? plant : office).Add(id);
+        }
+        var link = about == "lateFinding" ? null : "#/freigeben/" + letters.Shipment.Id;
+        await SendAsync(letters, about, Side.Plant, plant, link);
+        await SendAsync(letters, about, Side.Office, office, link);
+    }
+
+    private async Task SendAsync(Letters letters, string about, Side side, IEnumerable<string> to, string? link = null)
+    {
+        var emergency = about == "emergency";
+        // Ohne Mailserver sammelte sich im Mailverlauf nur, was nie ankam. Bei einer Notfreigabe soll genau das dort stehen.
+        if (!emergency && !(await settings.GetAsync<MailSettings>(letters.Tx)).IsConfigured) return;
+        var wanted = to.Where(p => !letters.Told.Contains(p)).Distinct(StringComparer.Ordinal).ToList();
+        if (wanted.Count == 0) return;
+        var people = await letters.Tx.QueryAsync<string>("SELECT id FROM security_users WHERE id {IN wanted} AND status = 'active' AND email IS NOT NULL AND email <> '' ORDER BY display_key, id", new { wanted = JsonList.Of(wanted) });
+        if (people.Count == 0) return;
+        letters.Told.UnionWith(people);
+        await mails.EnqueueAsync(letters.Tx, new MailMessage
+        {
+            Kind = emergency ? "emergencyRelease" : "shipment", To = [.. people.Select(p => new MailRecipient { UserId = p })], SubjectKey = $"shipments.mail.{about}.subject", BodyKey = $"shipments.mail.{about}.body",
+            Args = await ArgsAsync(letters), Link = link ?? "#/sendungen/" + letters.Shipment.Id, LinkSide = side,
+        });
+    }
+
+    private static async Task<Dictionary<string, object?>> ArgsAsync(Letters letters)
+    {
+        var shipment = letters.Shipment;
+        var files = await letters.Tx.ScalarAsync<long>("SELECT COUNT(*) FROM shipment_files WHERE shipment_id = @Id", new { shipment.Id });
+        var lines = new List<LocalizedText> { Line("route", letters.Route.Name), Line("sender", shipment.Sender.Name), Line("purpose", shipment.Purpose), Line("files", files) };
+        // „Freigegeben von …“ ist eine Entscheidung, alles andere ein Grund. Dass nichts auffiel, braucht keine eigene Zeile.
+        if (shipment.StateReason is { Key: not ApprovalStates.Automatic } reason) lines.Add(Line(reason.Key.StartsWith(ApprovalStates.Prefix, StringComparison.Ordinal) && reason.Args.ContainsKey("person") ? "decision" : "reason", new LocalizedText(reason.Key, reason.Args)));
+        if (shipment.StateReason?.Comment is { } comment) lines.Add(Line("comment", comment));
+        return new Dictionary<string, object?>
+        {
+            ["number"] = shipment.Number, ["subject"] = shipment.Subject, ["until"] = shipment.ExpiresAt is { } until ? new { time = until } : null, ["details"] = new { lines },
         };
+    }
 
-        static LocalizedText Line(string name, object value) => new("shipments.mail.line." + name, new Dictionary<string, object?> { ["value"] = value });
+    private static LocalizedText Line(string name, object value) => new("shipments.mail.line." + name, new Dictionary<string, object?> { ["value"] = value });
+
+    private static IEnumerable<string> Ids(IEnumerable<PrincipalInfo> people) => people.Select(p => p.Id);
+
+    /// <summary>Die Mails zu einem Vorgang. <see cref="Told"/> hält fest, wer schon eine hat, und beginnt mit dem Handelnden.</summary>
+    private sealed record Letters(DbTx Tx, ShipmentInfo Shipment, RouteInfo Route, string? ActorId)
+    {
+        public HashSet<string> Told { get; } = ActorId is null ? new(StringComparer.Ordinal) : new([ActorId], StringComparer.Ordinal);
+
+        public IReadOnlyList<string> Sender => Shipment.Sender is { Kind: ActorKind.User, Id: { } id } ? [id] : [];
+    }
+
+    private sealed class Person
+    {
+        public string Id { get; set; } = "";
+        public string DisplayName { get; set; } = "";
     }
 }

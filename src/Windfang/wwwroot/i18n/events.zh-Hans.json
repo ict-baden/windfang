@@ -28,7 +28,6 @@
   "events.status.resolved": "已处理",
   "events.type.approval.acknowledged": "紧急放行已确认",
   "events.type.approval.emergency": "紧急放行",
-  "events.type.inspection.lateThreat": "已领取内容中发现威胁",
   "events.type.inspection.threat": "检查中发现威胁",
   "events.type.scanner.failed": "扫描器未就绪",
   "events.type.scanner.recovered": "扫描器恢复就绪",
