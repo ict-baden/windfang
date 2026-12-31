@@ -243,7 +243,7 @@ public sealed class SideTests
         var keeper = await server.SignInWithAsync(Permissions.UsersManage, Permissions.ApiClientsManage);
         var refused = await keeper.PostAsync("/users", new { userName = "neu", password = WindfangFixture.Password, sides = new[] { "plant" } }).Fails(SecurityErrors.CannotGrant);
         Assert.Equal("side.plant", (string)refused["error"]!["args"]!["permissions"]![0]!);
-        Assert.Contains("Anlagenseite", (string)refused["error"]!["message"]!, StringComparison.Ordinal); // „Rechte, die Sie nicht haben“ hülfe hier nicht
+        Assert.Contains("plant side", (string)refused["error"]!["message"]!, StringComparison.Ordinal); // „Rechte, die Sie nicht haben“ hülfe hier nicht
         await keeper.PostAsync("/api-clients", new { name = "neu", side = "plant" }).Fails(SecurityErrors.CannotGrant);
         await keeper.PostAsync("/users", new { userName = "neu", password = WindfangFixture.Password, sides = new[] { "management" } }).Ok();
     }
