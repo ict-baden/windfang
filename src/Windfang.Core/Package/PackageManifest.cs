@@ -45,6 +45,10 @@ public sealed record PackageManifest
 
     /// <summary>Entscheidungen nach Zeit.</summary>
     public required IReadOnlyList<PackageDecision> Decisions { get; init; }
+
+    /// <summary>Wie die Sendung durchgekommen ist. Folgt aus Entscheidungen und Urteilen und steht deshalb nicht noch einmal im Paket.</summary>
+    [JsonIgnore]
+    public ReleaseForm Release => ReleaseForms.Of(Decisions.Select(d => (d.Kind, d.Person.Kind)), Files.Select(f => f.Verdict));
 }
 
 /// <summary>Server, der ein Paket unterschrieben hat.</summary>

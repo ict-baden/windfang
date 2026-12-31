@@ -1,5 +1,5 @@
 {
-  "pickup.about": "What is ready for this side. Everything here has been checked and approved.",
+  "pickup.about": "What is ready for this side. Each card says how it was checked and released.",
   "pickup.again": "Collect again",
   "pickup.all": "{count, plural, =2 {Collect both files} other {Collect all # files}}",
   "pickup.earlier": "Collected before",
@@ -11,10 +11,12 @@
   "pickup.left.hours": "{count, plural, one {# hour left} other {# hours left}}",
   "pickup.left.over": "time is up",
   "pickup.none": "Nothing to collect at the moment",
-  "pickup.none.text": "As soon as something has been approved, it appears here by itself.",
+  "pickup.none.text": "As soon as something is ready, it appears here by itself.",
   "pickup.one": "Collect",
   "pickup.package": "Package for a USB stick",
   "pickup.package.help": "The package is signed. On a computer without a connection, “windfang verify” shows whether anything in it was changed.",
   "pickup.started": "Your browser is saving the file now.",
-  "pickup.started.many": "Your browser is saving the files now. If it asks whether several files are all right, say yes."
+  "pickup.started.many": "Your browser is saving the files now. If it asks whether several files are all right, say yes.",
+  "pickup.unchecked": "This concerns: {names}",
+  "pickup.unchecked.more": "{names} and {count, number} more"
 }

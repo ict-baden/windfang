@@ -88,6 +88,9 @@ internal sealed record RemoteShipment
     /// <summary>Grund des Zustands.</summary>
     public Core.Shipments.ShipmentReason? StateReason { get; init; }
 
+    /// <summary>Wie sie durchgekommen ist, z. B. <c>exception</c>; ältere Server nennen es nicht.</summary>
+    public string? Release { get; init; }
+
     /// <summary>Dateien.</summary>
     public IReadOnlyList<RemoteFile> Files { get; init; } = [];
 

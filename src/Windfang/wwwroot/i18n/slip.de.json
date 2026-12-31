@@ -36,7 +36,7 @@
   "slip.scan.unchecked": "„{scanner}“ konnte diese Datei nicht prüfen.",
   "slip.sign.given": "Übergeben: Name, Datum, Unterschrift",
   "slip.sign.taken": "Übernommen: Name, Datum, Unterschrift",
-  "slip.state.available": "Freigegeben und bereit zum Abholen",
+  "slip.state.available": "Liegt zum Abholen bereit",
   "slip.state.awaitingApproval": "Wartet auf Freigabe",
   "slip.state.checking": "Wird geprüft",
   "slip.state.collected": "Abgeholt",

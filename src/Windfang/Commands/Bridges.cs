@@ -32,6 +32,9 @@ internal sealed record CheckedPackage
     /// <summary>Entscheidungen in Worten, z. B. „Freigegeben von Max Muster“.</summary>
     public required IReadOnlyList<string> Decisions { get; init; }
 
+    /// <summary>Wie die Sendung durchgekommen ist, in demselben Sinn wie auf Abholkarte und Begleitzettel.</summary>
+    public required Core.Approval.ReleaseForm Release { get; init; }
+
     /// <summary>Wann das Paket entstand.</summary>
     public required DateTimeOffset CreatedAt { get; init; }
 

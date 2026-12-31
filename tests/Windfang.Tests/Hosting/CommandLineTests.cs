@@ -47,7 +47,9 @@ public sealed class CommandLineTests
         await server.SignInAsync("admin", password);
         await RunAsync(0, "Von-Der-Konsole-7\n", "admin", "reset-password", "lena", "--data", data);
         await server.SignInAsync("lena", "Von-Der-Konsole-7");
-        Assert.Contains("password", (await RunAsync(1, "kurz\n", "admin", "reset-password", "lena", "--data", data)).Error);
+        var refused = (await RunAsync(1, "kurz\n", "admin", "reset-password", "lena", "--data", data)).Error;
+        Assert.Contains("Mindestens", refused, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("security.password", refused);
         Assert.Contains("admin", (await RunAsync(1, "Von-Der-Konsole-7\n", "admin", "reset-password", "niemand", "--data", data)).Error);
         var file = Path.Combine(data, "sicherung.zip");
         await RunAsync(0, null, "backup", "--output", file, "--data", data);
@@ -122,6 +124,10 @@ public sealed class CommandLineTests
         Assert.Contains("--name", (await RunAsync(2, null, "certificate", "access", "--data", folder.Path)).Error);
         Assert.Contains("ca.crt", (await RunAsync(0, null, "certificate", "access", "--data", folder.Path, "--name", "schleuse.example")).Output);
         Assert.True(File.Exists(Path.Combine(folder.Path, DataFolder.CertificatesName, ClientAuthority.ServerFile)));
+        var refused = (await RunAsync(1, null, "certificate", "access", "--data", folder.Path, "--name", "anders.example")).Error; // ein Satz, kein Textschlüssel
+        Assert.Contains("WFG-1043", refused);
+        Assert.Contains("schleuse.example", refused);
+        Assert.DoesNotContain("security.certificate", refused);
     }
 
     [Fact]
@@ -145,6 +151,8 @@ public sealed class CommandLineTests
             }
             Assert.Equal(Sides.All.Count, addresses.Values.Distinct().Count());
             Assert.Contains("Password for all accounts: " + DemoAccounts.Password, text.ToString());
+            Assert.Contains(folder.Path, text.ToString()); // ein eigener Ordner bleibt nach dem Ende liegen
+            Assert.DoesNotContain("the data is gone", text.ToString());
             foreach (var account in DemoAccounts.All)
             {
                 foreach (var side in Sides.All)

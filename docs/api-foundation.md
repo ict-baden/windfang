@@ -382,7 +382,7 @@ An overview; fields and answers are in `/api/v1/openapi.json`. The rights are [r
 | `POST /shipments/{id}/approve`, `/decline`, `/emergency` (with `version`), `/acknowledge` | as the route says | `approve` or `emergency` |
 | `POST /shipments/{id}/exception` (with `version`), `/recheck` | as the route says | `inspect` |
 | `GET`, `POST /approval/deputies` · `DELETE /approval/deputies/{id}` · `GET /approval/deputies/candidates` | office, plant | `approve` |
-| `GET /pickup` · `GET /shipments/{id}/files/{n}/download` (with `Range`, `ETag` is the SHA-256) · `GET /shipments/{id}/package` | where the route ends | `collect` |
+| `GET /pickup` (`release` says how a shipment got through: `approved`, `automatic`, `emergency`, `exception`, `emergencyException`, `outdated`) · `GET /shipments/{id}/files/{n}/download` (with `Range`, `ETag` is the SHA-256) · `GET /shipments/{id}/package` | where the route ends | `collect` |
 | `POST /pickups/{id}/confirm` with `fileId` and `sha256` | where the route ends | `collect` |
 | `GET /package/identity` (fingerprint for [signed packages](package-format.md)) | all | – |
 | `/routes`, `/routes/{id}/roles`, `/file-types`, `/scanners`, `/reports`, `/vault` | administration | general permissions |

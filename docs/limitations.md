@@ -50,8 +50,10 @@ What is missing or different than you might expect. Windfang stands at a sensiti
 
 ## Shipments and approval
 
-- **A shipment** holds at most 200 files and no two whose names differ only in upper and lower case, because Windows could not store them next to each other.
-- **Four eyes and API keys:** if somebody hands in with an API key they know and then approves as a person, Windfang cannot tell that it was the same one. Give keys to programs, not to people who approve.
+- **A shipment** holds at most 200 files and no two whose names differ only in upper and lower case, because Windows could not store them next to each other. `send` makes several shipments out of a larger folder; in the browser you divide it yourself.
+- **Four eyes and API keys:** if somebody hands in with an API key they know and then approves as a person, Windfang cannot tell that it was the same one. The same goes for somebody who may put files into a folder that `send` empties. Give keys to programs, not to people who approve.
+- **Withdrawing is not deleting at once.** The contents of a withdrawn shipment stay for the days in the settings (7 by default), encrypted and out of reach for everybody. There is no button that deletes them immediately.
+- **A later finding after `fetch`:** Windfang does not know who works with files that a program has collected. The mail then goes to everybody who may collect on the route.
 - **A later check** can notice something in a shipment that was released without a person. If it still lies ready, it waits for an approval again. If it has been collected already, it stays *collected*, but cannot be collected a second time; hand it in again if somebody needs it.
 - **An exception** is for the files somebody decided about and for what the check said about them. If a later check says anything new about a file, the shipment is held again and needs a new decision, also if it was already ready. A scanner that is not required may fail and come back without holding anything; but if it then objects to a file for the first time, for example because it is encrypted, that is new. If it has been collected already, it stays *collected*, but cannot be collected a second time.
 - **Every new check counts for the approval,** also with the same result. If one ends while you are reading, you are asked to look again.

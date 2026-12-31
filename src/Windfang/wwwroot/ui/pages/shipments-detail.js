@@ -6,7 +6,7 @@ import {
 } from '../kit.js';
 import { loadShipment, onShipments, shipmentPath } from './shipments-data.js';
 import {
-  VERDICT_LOOK, amountText, eventText, groupHash, latestRuns, noticesOf, reasonText, scannerReason, sceneOf, stateLook, stateName, typeName, verdictOf,
+  VERDICT_LOOK, amountText, eventText, groupHash, latestRuns, noticesOf, reasonText, releaseOf, scannerReason, sceneOf, stateLook, stateName, typeName, verdictOf,
 } from './shipments-words.js';
 import { windfangScene } from './windfang-scene.js';
 
@@ -66,9 +66,11 @@ function actionsOf(s, recall) {
   ];
 }
 
-/** Genaueres zum Halt oder zur Sperre, warum etwas Bereitliegendes doch noch wartet, und was jemand dazu geschrieben hat; bei allem anderen sagt der Satz unter dem Bild schon alles. */
+/** Genaueres zum Halt oder zur Sperre, warum etwas Bereitliegendes doch noch wartet, wie etwas durchgekommen ist, und was jemand dazu geschrieben hat. */
 function reasonLine(s) {
-  const text = ['held', 'rejected'].includes(s.state) || s.stateReason?.key === 'approval.state.noticed' ? reasonText(s) : '';
+  // Was nicht geprüft ist, erklärt der Befund darunter; „freigegeben und bereit“ steht schon im Satz.
+  const said = verdictOf(s) === 'unchecked' || (s.release === 'approved' && s.state === 'available');
+  const text = releaseOf(s) ? (said ? '' : releaseOf(s).text) : ['held', 'rejected'].includes(s.state) || s.stateReason?.key === 'approval.state.noticed' ? reasonText(s) : '';
   const comment = s.stateReason?.comment;
   return text || comment ? h('div', { class: 'shp-reason' }, text ? h('p', {}, text) : null, comment ? h('blockquote', { class: 'quote' }, comment) : null) : null;
 }
@@ -91,7 +93,7 @@ function resultCard(s) {
     title: t('shipmentlist.result'), className: 'shp-result',
     body: [
       h('div', { class: 'shp-answer tone-' + tone }, icon(verdict ? VERDICT_LOOK[verdict].icon : answer === 'running' ? 'scan' : technical ? 'pause' : 'info', { size: 26 }),
-        h('div', {}, h('p', { class: 'answer-title' }, t('shipmentlist.answer.' + answer)), h('p', { class: 'answer-text' }, t('shipmentlist.answer.' + answer + '.text')))),
+        h('div', {}, h('p', { class: 'answer-title' }, t('shipmentlist.answer.' + answer)), h('p', { class: 'answer-text' }, answer === 'unchecked' && s.release ? t('approval.release.' + s.release) : t('shipmentlist.answer.' + answer + '.text')))),
       groups.map(g => h('section', { class: 'shp-findings' }, h('h3', {}, icon('file', { size: 16 }), g.file.name), h('ul', {}, g.notices.map(n => h('li', { class: 'tone-' + (VERDICT_LOOK[n.verdict].tone) },
         icon(VERDICT_LOOK[n.verdict].icon, { size: 17 }), h('div', {}, n.path ? h('p', { class: 'shp-inside' }, t('shipmentlist.inside', { path: n.path })) : null,
           h('p', { class: 'shp-finding' }, h('span', { class: 'sr-only' }, t('shipmentlist.verdict.' + n.verdict) + ': '), n.text), n.advice ? h('p', { class: 'shp-advice' }, n.advice) : null)))))),

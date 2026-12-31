@@ -1,5 +1,5 @@
 {
-  "pickup.about": "Das liegt für diese Seite bereit. Alles hier ist geprüft und freigegeben.",
+  "pickup.about": "Das liegt für diese Seite bereit. Auf jeder Karte steht, wie es geprüft und weitergegeben wurde.",
   "pickup.again": "Noch einmal abholen",
   "pickup.all": "{count, plural, =2 {Beide Dateien abholen} other {Alle # Dateien abholen}}",
   "pickup.earlier": "Schon abgeholt",
@@ -11,10 +11,12 @@
   "pickup.left.hours": "{count, plural, one {noch # Stunde} other {noch # Stunden}}",
   "pickup.left.over": "Zeit ist um",
   "pickup.none": "Gerade liegt nichts bereit",
-  "pickup.none.text": "Sobald etwas freigegeben ist, erscheint es hier von selbst.",
+  "pickup.none.text": "Sobald etwas bereitliegt, erscheint es hier von selbst.",
   "pickup.one": "Abholen",
   "pickup.package": "Paket für den USB-Stick",
   "pickup.package.help": "Das Paket ist signiert. Auf einem Rechner ohne Verbindung zeigt „windfang verify“, ob etwas daran verändert wurde.",
   "pickup.started": "Ihr Browser speichert die Datei jetzt.",
-  "pickup.started.many": "Ihr Browser speichert die Dateien jetzt. Fragt er, ob mehrere Dateien in Ordnung sind, sagen Sie ja."
+  "pickup.started.many": "Ihr Browser speichert die Dateien jetzt. Fragt er, ob mehrere Dateien in Ordnung sind, sagen Sie ja.",
+  "pickup.unchecked": "Das betrifft: {names}",
+  "pickup.unchecked.more": "{names} und {count, number} weitere"
 }

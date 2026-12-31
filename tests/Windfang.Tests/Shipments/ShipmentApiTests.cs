@@ -248,6 +248,11 @@ public sealed class ShipmentApiTests
         Assert.Equal([1, 2, 3], (await fetch.GetAsync($"/shipments/{id}/files/1/download").Ok()).Bytes);
         var detail = (await send.GetAsync($"/shipments/{id}").Ok()).Json;
         Assert.Equal(("collected", "apiClient", "apiClient"), ((string)detail["state"]!, (string)detail["sender"]!["kind"]!, (string)detail["pickups"]![0]!["by"]!["kind"]!));
+
+        // Findet eine spätere Prüfung etwas, bekommen die Leute hinter dem Programm eine Mail, und deren Verweis führt sie auch ans Ziel.
+        var collector = await server.SignInAsync(BuiltInRoles.Collector, Side.Plant);
+        await server.MoveAsync(id, ShipmentState.Collected, ShipmentState.Rejected, new ShipmentReason("shipments.reason.blocked"));
+        Assert.Equal("rejected", (string)(await collector.GetAsync($"/shipments/{id}").Ok())["state"]!);
     }
 
     /// <summary>Wer ein Paket gerade abholt, bekommt nach einem Fund, nach dem Zurückziehen oder mit gesperrtem Konto nichts mehr, wie bei einer einzelnen Datei.</summary>
