@@ -305,7 +305,7 @@ Do this before the first shipment. To move an existing vault, stop the server an
 
 ### A disk for unpacking
 
-To check a large archive, Windfang unpacks it piece by piece into `tmp/pruefung` in the data folder, encrypted and only as long as the check runs. It never takes the last gigabyte there. If you check many large archives, give this folder a small disk of its own with `inspectionFolder`; then it shares its room with nobody. Set up the rights as for the vault above, with `WINDFANG_INSPECTION_FOLDER`. The folder should be for Windfang alone.
+To check a large archive, Windfang unpacks it piece by piece into `tmp/pruefung` in the data folder, encrypted and only as long as the check runs. It never takes the last gigabyte there. If you check many large archives, give this folder a disk of its own with `inspectionFolder`; then it shares its room with nobody, and the check may use nearly all of it. It has to be larger than the largest file inside an archive. Another folder on the same disk gains nothing: Windfang notices that, keeps the last gigabyte free and counts announced uploads as before. Set up the rights as for the vault above, with `WINDFANG_INSPECTION_FOLDER`. The folder should be for Windfang alone.
 
 ## Configuration
 

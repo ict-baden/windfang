@@ -181,7 +181,8 @@ internal sealed class HeldMemory(string folder, ITempSpace space, CancellationTo
         while (_written + bytes > _granted)
         {
             var pending = space.TakeAsync(Step, ct);
-            if (!(pending.IsCompleted ? pending.Result : pending.AsTask().GetAwaiter().GetResult())) throw new SpaceRefusedException();
+            var answer = pending.IsCompleted ? pending.Result : pending.AsTask().GetAwaiter().GetResult();
+            if (answer != SpaceAnswer.Granted) throw new SpaceRefusedException(answer == SpaceAnswer.TooLarge);
             _granted += Step;
         }
         _written += bytes;

@@ -254,7 +254,7 @@ internal sealed class Examination(InspectionPolicy policy, HeldMemory memory, lo
                     active |= IsActive(reader, stylesheet);
                 }
                 office?.Visit(reader);
-            }, type == "html");
+            }, type == "html" ? DocumentTypes.Xhtml : DocumentTypes.None);
             if (!fine) return file.Decide(type);
             var actual = root switch { "svg" => "svg", "RSLogix5000Content" => "l5x", "html" => "html", _ => "xml" };
             // SVG und L5X heißen oft einfach .xml, das ist kein Widerspruch

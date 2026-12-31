@@ -59,6 +59,48 @@ public sealed class ReadingsTests
         (await Inspect.File("a.zip", Named("5_-Kurs.txt"u8.ToArray(), "5€-Kurs.txt", null))).IsClean("zip");
     }
 
+    [Theory]
+    [InlineData(932, "ソフト.txt")]
+    [InlineData(936, "镕基报告.txt")]
+    [InlineData(949, "보고서.txt")]
+    [InlineData(950, "功能說明.txt")]
+    public async Task OldNamesFromEastAsia(int page, string name)
+    {
+        var old = CodePagesEncodingProvider.Instance.GetEncoding(page)!.GetBytes(name);
+        (await Inspect.File("a.zip", Named(old, name, name))).IsClean("zip");
+        // Ein anderer Name, eine andere Endung
+        (await Inspect.File("a.zip", Named(old, "A" + name, null))).Has(FindingIds.ArchiveMismatch, Verdict.Blocked);
+        (await Inspect.File("a.zip", Named(old, name.Replace(".txt", ".bat", StringComparison.Ordinal), null))).Has(FindingIds.ArchiveMismatch, Verdict.Blocked);
+    }
+
+    [Theory]
+    [InlineData("wartung.bat.z", "wartung.bat")]
+    [InlineData("wartung.bat-gz", "wartung.bat")]
+    [InlineData("wartung.bat-z", "wartung.bat")]
+    [InlineData("wartung.bat_z", "wartung.bat")]
+    [InlineData("wartung.bat.xyz", "wartung.bat")]
+    [InlineData("WARTUNG.BAT.GZ", "WARTUNG.BAT")]
+    public async Task AGzipIsUnpackedWithoutItsEnding(string name, string inside)
+    {
+        var file = Gzip("", "rem Wartung\r\nstart calc.exe\r\n");
+        file = [.. file[..3], 0, .. file[4..10], .. file[11..]];
+        (await Inspect.File(name, file)).Has(FindingIds.ProgramScript, Verdict.Blocked, inside);
+    }
+
+    [Fact]
+    public async Task OtherEndingsOfAPackedTar()
+    {
+        using var stream = new MemoryStream();
+        using (var gzip = new GZipStream(stream, CompressionLevel.Optimal, true)) gzip.Write(Tar(Entry('0', "wartung.bat", "rem")));
+        var file = stream.ToArray();
+        foreach (var name in new[] { "a.taz", "a.tgz" })
+        {
+            var report = await Inspect.File(name, file);
+            report.Has(FindingIds.ProgramScript, Verdict.Blocked, "a.tar › wartung.bat");
+            report.Lacks(FindingIds.TypeExtension);
+        }
+    }
+
     private static byte[] Gzip(string name, string text)
     {
         var stream = new MemoryStream();
@@ -143,6 +185,11 @@ public sealed class ReadingsTests
         var name = "ordner/" + new string('n', 120) + ".txt";
         (await Inspect.File("a.tar", Tar(Entry('x', "angaben", Attribute("path", name)), Entry('0', "ordner/" + new string('n', 90), "Hallo")))).IsClean("tar");
         (await Inspect.File("a.tar", Tar(Entry('x', "angaben", Attribute("path", name)), Entry('0', "wartung.bat", "Hallo")))).Has(FindingIds.ArchiveMismatch, Verdict.Blocked);
+        // GNU tar schrieb früher von genau 100 Zeichen nur 99 in den Kopf
+        var hundred = "ordner/" + new string('n', 89) + ".txt";
+        (await Inspect.File("a.tar", Tar(Entry('L', "././@LongLink", hundred + "\0"), Entry('0', hundred[..99], "Hallo")))).IsClean("tar");
+        (await Inspect.File("a.tar", Tar(Entry('L', "././@LongLink", hundred[..^5] + ".batx\0"), Entry('0', hundred[..^5] + ".bat", "Hallo")))).Has(FindingIds.ArchiveMismatch, Verdict.Blocked);
+        (await Inspect.File("a.tar", Tar(Entry('L', "././@LongLink", hundred + "\0"), Entry('0', hundred[..98], "Hallo")))).Has(FindingIds.ArchiveMismatch, Verdict.Blocked);
         // Ein Ordner mit Länge: Mancher überspringt danach Daten, mancher nicht
         (await Inspect.File("a.tar", Tar(Head('5', "ordner/", 512), note, note))).Has(FindingIds.ArchiveMismatch, Verdict.Blocked);
         (await Inspect.File("a.tar", [.. note, .. new byte[512]])).Has(FindingIds.ArchiveNoEnd, Verdict.Notice);

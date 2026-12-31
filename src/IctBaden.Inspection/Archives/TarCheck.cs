@@ -178,7 +178,9 @@ internal static class TarCheck
     private static bool FitsStored(string stored, string name)
     {
         if (stored == name || stored == name.TrimEnd('/')) return true;
-        if (name.Length <= 100 && Ascii.IsValid(name)) return false;
+        // Ältere Fassungen von GNU tar lassen im Kopf immer Platz für eine Null: Von genau 100 Zeichen stehen dort nur 99
+        var shortened = name.Length == 100 && stored.Length == 99 && name.StartsWith(stored, StringComparison.Ordinal);
+        if (name.Length <= 100 && Ascii.IsValid(name) && !shortened) return false;
         var extension = NameRules.Extension(stored);
         return extension == NameRules.Extension(name) || FileTypes.ByExtension(extension)?.Group is not (FileTypeGroup.Script or FileTypeGroup.Program);
     }

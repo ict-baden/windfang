@@ -60,9 +60,12 @@ public static class FileTypes
         Document("pptm", "pptm", "potm", "ppsm", "ppam"),
         Document("vsdx", "vsdx", "vstx", "vssx"),
         Document("vsdm", "vsdm", "vstm", "vssm"),
-        Document("odt", "odt", "ott"),
+        Document("odt", "odt", "ott", "odm", "oth"),
         Document("ods", "ods", "ots"),
         Document("odp", "odp", "otp"),
+        Document("odg", "odg", "otg"),
+        // Datenbanken, Formeln und Diagramme sowie die Vorgänger aus StarOffice und OpenOffice 1: Nach Makros wird gesucht, der Rest ist nicht bekannt
+        new("odf", FileTypeGroup.Document, false, ["odb", "odf", "odc", "odi", "otc", "oti", "sxw", "stw", "sxc", "stc", "sxi", "sti", "sxd", "std", "sxm", "sxg"]),
         Document("doc", "doc", "dot"),
         Document("xls", "xls", "xlt", "xla"),
         Document("ppt", "ppt", "pps", "pot", "ppa"),
@@ -83,7 +86,7 @@ public static class FileTypes
 
         new("zip", FileTypeGroup.Archive, true, ["zip"]),
         new("tar", FileTypeGroup.Archive, true, ["tar"]),
-        new("gzip", FileTypeGroup.Archive, true, ["gz", "tgz", "gzip"]),
+        new("gzip", FileTypeGroup.Archive, true, ["gz", "tgz", "gzip", "taz"]),
         new("7z", FileTypeGroup.Archive, true, ["7z"]),
         new("rar", FileTypeGroup.Archive, false, ["rar"]),
         new("cab", FileTypeGroup.Archive, false, ["cab"]),

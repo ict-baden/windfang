@@ -16,6 +16,7 @@ public sealed class VaultModule : IModule
     {
         services.TryAddSingleton(new VaultLimits());
         services.AddSingleton<PromisedSpace>();
+        services.TryAddSingleton<InspectionVolume>();
         services.AddSingleton<VaultFiles>();
         services.AddSingleton<VaultService>();
         services.AddSingleton<IVault>(sp => sp.GetRequiredService<VaultService>());

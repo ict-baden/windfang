@@ -45,7 +45,7 @@
   "routes.field.maxDepth": "Archivos dentro de archivos, máximo",
   "routes.field.maxEntries": "Archivos en un comprimido, máximo",
   "routes.field.maxExpandedMegabytes": "Descomprimido, máximo",
-  "routes.field.maxExpandedMegabytes.help": "Nunca más de lo que leen por completo los escáneres obligatorios.",
+  "routes.field.maxExpandedMegabytes.help": "Nunca más de lo que leen por completo los escáneres obligatorios. Para descomprimir, un archivo recibe hasta 8 GB de espacio en disco; en discos grandes, hasta la mitad del espacio libre.",
   "routes.field.maxMegabytes": "Envío más grande",
   "routes.field.maxMegabytes.help": "Todos los archivos juntos. Vacío significa sin límite.",
   "routes.field.maxRatio": "Crece como máximo por este factor al descomprimir",

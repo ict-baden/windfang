@@ -298,6 +298,9 @@ public static class FindingIds
     /// <summary>Für die entpackten Daten war kein Platz auf dem Datenträger.</summary>
     public const string InspectionSpace = "inspection.space";
 
+    /// <summary>Entpackt braucht der Inhalt mehr Platz, als eine einzelne Prüfung auf diesem Server je bekommt.</summary>
+    public const string InspectionTooLarge = "inspection.tooLarge";
+
     /// <summary>Hilfsprozess abgestürzt.</summary>
     public const string InspectionCrashed = "inspection.crashed";
 
@@ -410,6 +413,7 @@ public static class FindingIds
         [InspectionTimeout] = ["limit"],
         [InspectionMemory] = [],
         [InspectionSpace] = [],
+        [InspectionTooLarge] = [],
         [InspectionCrashed] = [],
         [InspectionFailed] = [],
         [InspectionReadFailed] = [],

@@ -53,7 +53,7 @@ internal sealed class FileTypeSuggester(IFileInspector inspector)
     /// <summary>Alles, woraus <c>zip</c>, <c>ole</c> oder <c>xml</c> als Behälter folgt, obwohl die Prüfung es genauer benennt.</summary>
     private static readonly Dictionary<string, string> Inside = new(StringComparer.Ordinal)
     {
-        ["docx"] = "zip", ["docm"] = "zip", ["xlsx"] = "zip", ["xlsm"] = "zip", ["xlsb"] = "zip", ["pptx"] = "zip", ["pptm"] = "zip", ["vsdx"] = "zip", ["vsdm"] = "zip", ["odt"] = "zip", ["ods"] = "zip", ["odp"] = "zip",
+        ["docx"] = "zip", ["docm"] = "zip", ["xlsx"] = "zip", ["xlsm"] = "zip", ["xlsb"] = "zip", ["pptx"] = "zip", ["pptm"] = "zip", ["vsdx"] = "zip", ["vsdm"] = "zip", ["odt"] = "zip", ["ods"] = "zip", ["odp"] = "zip", ["odg"] = "zip", ["odf"] = "zip",
         ["doc"] = "ole", ["xls"] = "ole", ["ppt"] = "ole", ["l5x"] = "xml", ["svg"] = "xml",
     };
 

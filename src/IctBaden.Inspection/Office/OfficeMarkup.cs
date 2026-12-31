@@ -133,14 +133,10 @@ internal sealed class OfficeMarkup(bool openDocument)
         }
     }
 
-    /// <summary>Feldbefehle beginnen mit ihrem Namen; Anführungszeichen dazwischen übergeht Word.</summary>
-    private static bool IsDdeCommand(string commands)
+    /// <summary>Jede Zeile ist ein Stück Text eines Feldes.</summary>
+    private static bool IsDdeCommand(ReadOnlySpan<char> commands)
     {
-        foreach (var command in commands.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-        {
-            var word = command.TrimStart('"', ' ').Split((char[])[' ', '\t', '"'], 2)[0];
-            if (word.Equals("DDE", StringComparison.OrdinalIgnoreCase) || word.Equals("DDEAUTO", StringComparison.OrdinalIgnoreCase)) return true;
-        }
+        foreach (var command in commands.Split('\n')) if (FieldCommand.StartsDde(commands[command])) return true;
         return false;
     }
 

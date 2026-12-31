@@ -44,18 +44,18 @@ public sealed class IsolationTests : IDisposable
     }
 
     /// <summary>Platz mit fester Grenze, der mitschreibt.</summary>
-    private sealed class Space(long limit) : ITempSpace
+    private sealed class Space(long limit, SpaceAnswer refusal = SpaceAnswer.Busy) : ITempSpace
     {
         public long Taken { get; private set; }
         public long Most { get; private set; }
         public bool Disposed { get; private set; }
 
-        public ValueTask<bool> TakeAsync(long bytes, CancellationToken ct)
+        public ValueTask<SpaceAnswer> TakeAsync(long bytes, CancellationToken ct)
         {
-            if (Taken + bytes > limit) return ValueTask.FromResult(false);
+            if (Taken + bytes > limit) return ValueTask.FromResult(refusal);
             Taken += bytes;
             Most = Math.Max(Most, Taken);
-            return ValueTask.FromResult(true);
+            return ValueTask.FromResult(SpaceAnswer.Granted);
         }
 
         public void Return(long bytes) => Taken -= bytes;
@@ -80,6 +80,9 @@ public sealed class IsolationTests : IDisposable
             var report = await Run(large, full);
             report.Has(FindingIds.InspectionSpace, Verdict.Unchecked);
             Assert.Equal((false, true), (report.Complete, full.Disposed));
+            var never = await Run(large, new Space(64 * mega, SpaceAnswer.TooLarge));
+            never.Has(FindingIds.InspectionTooLarge, Verdict.Unchecked);
+            never.Lacks(FindingIds.InspectionSpace);
             // Kleines braucht keinen Platz
             (await Run(Zip.Of("a.txt", "Hallo"), new Space(0))).IsClean("zip");
         }

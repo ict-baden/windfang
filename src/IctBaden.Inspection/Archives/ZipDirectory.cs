@@ -35,6 +35,9 @@ internal static class ZipDirectory
     private const int EndBytes = 22;
     private static readonly Encoding Dos = CodePagesEncodingProvider.Instance.GetEncoding(437)!;
 
+    /// <summary>Shift-JIS, GBK, Koreanisch, Big5 und GB18030.</summary>
+    private static readonly Encoding[] DoubleByte = [.. new[] { 932, 936, 949, 950, 54936 }.Select(page => CodePagesEncodingProvider.Instance.GetEncoding(page, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)!)];
+
     /// <summary>Endet irgendeine Datei mit einem vollständigen ZIP-Verzeichnis?</summary>
     public static bool EndsLikeZip(FileContent content)
     {
@@ -312,12 +315,26 @@ internal static class ZipDirectory
         // Eine Endung mit fremden Zeichen sieht in jedem Programm anders aus
         if (extension.ContainsAnyInRange((byte)0x80, (byte)0xFF) || !better.EndsWith(Encoding.ASCII.GetString(extension), StringComparison.Ordinal)) return false;
         if (better.LastIndexOf('.') != (dot < 0 ? -1 : better.Length - extension.Length)) return false;
+        // In Ostasien besteht ein Zeichen oft aus zwei Byte, und das zweite kann ein ASCII-Zeichen sein. Dann muss der alte Name in einer dieser Kodierungen genau der neue sein
+        if (DoubleByte.Any(e => IsText(e, old, better))) return true;
         if (old.Length != better.Length) return old.Where(b => b < 0x80).Select(b => (char)b).SequenceEqual(better.Where(c => c < 0x80));
         for (var i = 0; i < old.Length; i++)
         {
             if (better[i] < 0x80 ? old[i] != better[i] : old[i] is < 0x80 and not ((byte)'_' or (byte)'?')) return false;
         }
         return true;
+    }
+
+    private static bool IsText(Encoding encoding, byte[] bytes, string text)
+    {
+        try
+        {
+            return encoding.GetString(bytes) == text;
+        }
+        catch (DecoderFallbackException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Ohne Kennzeichen ist es DOS-Kodierung; viele Programme schreiben trotzdem UTF-8.</summary>

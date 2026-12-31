@@ -6,10 +6,10 @@ using Windfang.Core.Vault;
 namespace Windfang.Core.Inspection;
 
 /// <summary>
-/// Teilt den laufenden Prüfungen Platz für entpackte Daten zu, bevor sie schreiben. Sonst füllte ein kleines Archiv mit riesigem Inhalt den Datenträger, und die Datenbank stünde still. Es zählt
-/// alles zusammen: was andere Prüfungen belegen, was Uploads angekündigt haben und die Reserve, die immer frei bleibt.
+/// Teilt den laufenden Prüfungen Platz für entpackte Daten zu, bevor sie schreiben. Sonst füllte ein kleines Archiv mit riesigem Inhalt den Datenträger, und die Datenbank stünde still. Es zählt,
+/// was auf demselben Laufwerk liegt: andere Prüfungen, angekündigte Uploads, wenn auch der Tresor dort ist, und die Reserve, die immer frei bleibt.
 /// </summary>
-internal sealed class InspectionSpace(InspectionPlaces places, IVault vault, VaultLimits limits, PromisedSpace promised)
+internal sealed class InspectionSpace(IVault vault, VaultLimits limits, PromisedSpace promised, InspectionVolume volume)
 {
     /// <summary>Auf einem eigenen Laufwerk bleibt nur so viel frei, dass das Dateisystem noch arbeitet.</summary>
     private const long SmallReserve = 64L << 20;
@@ -17,8 +17,8 @@ internal sealed class InspectionSpace(InspectionPlaces places, IVault vault, Vau
     private readonly SemaphoreSlim _gate = new(1, 1);
     private long _used;
 
-    /// <summary>So viel dürfen alle Prüfungen zusammen belegen.</summary>
-    public long Largest { get; init; } = 8L << 30;
+    /// <summary>So viel bekommen alle Prüfungen zusammen in jedem Fall, solange es frei ist; auf großen Datenträgern die Hälfte dessen, was ohne sie frei wäre.</summary>
+    public long Least { get; init; } = 8L << 30;
 
     /// <summary>Belegt durch laufende Prüfungen.</summary>
     public long Used => Interlocked.Read(ref _used);
@@ -26,21 +26,22 @@ internal sealed class InspectionSpace(InspectionPlaces places, IVault vault, Vau
     /// <summary>Platz für eine Prüfung; beim Verwerfen wird er frei.</summary>
     public ITempSpace Begin() => new Share(this);
 
-    private async ValueTask<bool> TakeAsync(long bytes, long written, CancellationToken ct)
+    private async ValueTask<SpaceAnswer> TakeAsync(long bytes, long written, long own, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
         {
             // Das vorige Stück liegt schon auf der Platte und fehlt dort beim freien Platz
             promised.Add(-written);
-            if (Used + bytes > Largest || !await FitsAsync(bytes, ct))
+            var answer = await AskAsync(bytes, own, ct);
+            if (answer != SpaceAnswer.Granted)
             {
                 promised.Add(written);
-                return false;
+                return answer;
             }
             promised.Add(bytes);
             Interlocked.Add(ref _used, bytes);
-            return true;
+            return SpaceAnswer.Granted;
         }
         finally
         {
@@ -48,11 +49,23 @@ internal sealed class InspectionSpace(InspectionPlaces places, IVault vault, Vau
         }
     }
 
-    private async Task<bool> FitsAsync(long bytes, CancellationToken ct)
+    /// <param name="bytes">So viel mehr.</param>
+    /// <param name="own">So viel hat diese Prüfung schon.</param>
+    /// <param name="ct">Abbruch.</param>
+    private async Task<SpaceAnswer> AskAsync(long bytes, long own, CancellationToken ct)
     {
-        if (places.IsApart) return FoundationNotices.FreeBytes(places.Unpacked) is not { } own || own - promised.Bytes - bytes >= SmallReserve;
-        var free = limits.FreeBytes is { } given ? given() : FoundationNotices.FreeBytes(places.Unpacked);
-        return free is null || free - (await vault.SpaceAsync(ct)).AnnouncedBytes - promised.Bytes - bytes >= limits.Reserve;
+        var withVault = volume.IsWithVault;
+        var apart = !withVault && !volume.IsWithData;
+        var reserve = apart ? SmallReserve : limits.Reserve;
+        var free = withVault && limits.FreeBytes is { } given ? given() : volume.FreeBytes();
+        // Nennt das Betriebssystem den Platz nicht, bleibt nur die feste Grenze
+        var most = free is { } now ? Math.Max(Least, (now + Used - promised.Bytes - reserve) / 2) : Least;
+        // Daran änderte auch Warten nichts: Diese Datei braucht allein mehr, als alle zusammen bekommen
+        if (own + bytes > most) return SpaceAnswer.TooLarge;
+        var announced = withVault ? (await vault.SpaceAsync(ct)).AnnouncedBytes : 0;
+        if (Used + bytes <= most && (free is null || free - announced - promised.Bytes - bytes >= reserve)) return SpaceAnswer.Granted;
+        // Auf dem eigenen Laufwerk ist sonst niemand, der Platz machen könnte
+        return apart && Used == own ? SpaceAnswer.TooLarge : SpaceAnswer.Busy;
     }
 
     private sealed class Share(InspectionSpace space) : ITempSpace
@@ -60,12 +73,12 @@ internal sealed class InspectionSpace(InspectionPlaces places, IVault vault, Vau
         private long _taken;
         private long _last;
 
-        public async ValueTask<bool> TakeAsync(long bytes, CancellationToken ct)
+        public async ValueTask<SpaceAnswer> TakeAsync(long bytes, CancellationToken ct)
         {
-            if (!await space.TakeAsync(bytes, _last, ct)) return false;
+            if (await space.TakeAsync(bytes, _last, _taken, ct) is not SpaceAnswer.Granted and var refused) return refused;
             _taken += bytes;
             _last = bytes;
-            return true;
+            return SpaceAnswer.Granted;
         }
 
         public void Return(long bytes)

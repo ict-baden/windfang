@@ -15,9 +15,6 @@ internal sealed class InspectionPlaces(DataFolder folder, WindfangOptions option
     /// <summary>Große entpackte Dateien während der Prüfung, immer mit Wegwerfschlüssel.</summary>
     public string Unpacked { get; } = folder.Path(options.InspectionFolder);
 
-    /// <summary>Der Ordner liegt nicht im Datenordner: Dann hat er sein eigenes Laufwerk und teilt sich den Platz mit niemandem.</summary>
-    public bool IsApart => Path.GetRelativePath(folder.Root, Unpacked) is var relative && (Path.IsPathRooted(relative) || relative.StartsWith("..", StringComparison.Ordinal));
-
     /// <summary>Klartext für Scanner, die eine Datei brauchen (Befehlszeile, Defender), nur solange sie lesen.</summary>
     public string Scanner { get; } = folder.Path(Path.Combine("tmp", "scanner"));
 

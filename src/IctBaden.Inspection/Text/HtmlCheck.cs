@@ -13,6 +13,7 @@ internal sealed class HtmlCheck
     private const int KeptName = 64;
     private const int KeptValue = 512;
     private const int DeepestInner = 4;
+    private const int MostBehind = 2;
 
     private enum State { Data, Open, EndOpen, Tag, BeforeName, Name, AfterName, BeforeValue, Quoted, Unquoted, AfterQuoted, Declaration, Cdata, Comment, Bang, Bogus, Raw }
 
@@ -41,6 +42,9 @@ internal sealed class HtmlCheck
     private string _raw = "";
     private HtmlCheck? _inner;
 
+    /// <summary>Andere Lesarten, die an einem Element wie <c>style</c> begannen und an dessen Ende noch mitten in einem Tag standen.</summary>
+    private List<HtmlCheck>? _behind;
+
     private HtmlCheck(int depth) => _depth = depth;
 
     /// <summary>Etwas Aktives ist gefunden; weiter zu lesen lohnt nicht.</summary>
@@ -67,7 +71,7 @@ internal sealed class HtmlCheck
             check.Unclear |= part.Contains('\u001B');
             while (part.Length > 0 && !check.Active)
             {
-                if (check._state == State.Data)
+                if (check._state == State.Data && check._behind is null)
                 {
                     var next = part.IndexOf('<');
                     if (next < 0) break;
@@ -83,6 +87,13 @@ internal sealed class HtmlCheck
 
     private void End()
     {
+        foreach (var other in _behind ?? [])
+        {
+            other.End();
+            // Bis zum Schluss kamen beide nicht wieder zusammen
+            Unclear = true;
+            Ambiguous |= other.Active || other.Ambiguous;
+        }
         if (_inner is null) return;
         _inner.End();
         // Fehlt das Ende von <style> oder einem bedingten Kommentar, war alles dahinter nur in der einen Lesart Text
@@ -92,6 +103,30 @@ internal sealed class HtmlCheck
     }
 
     private void Feed(char c)
+    {
+        Step(c);
+        if (_behind is not null) Follow(c);
+    }
+
+    /// <summary>
+    /// Führt die anderen Lesarten weiter. „a &lt; b“ in einem Textfeld ist in ihnen ein angefangenes Tag; meist endet es mit dem des Elements, und alles ist wieder gleich. Führt eine von ihnen
+    /// vorher etwas aus, zeigt die Seite je nach Browser ganz Verschiedenes.
+    /// </summary>
+    private void Follow(char c)
+    {
+        for (var i = _behind!.Count - 1; i >= 0; i--)
+        {
+            var other = _behind[i];
+            other.Feed(c);
+            Ambiguous |= other.Active || other.Ambiguous;
+            var together = _state == State.Data && other is { _state: State.Data, _behind: null };
+            if (together) Unclear |= other.Unclear;
+            if (together || other.Active) _behind.RemoveAt(i);
+        }
+        if (_behind.Count == 0) _behind = null;
+    }
+
+    private void Step(char c)
     {
         switch (_state)
         {
@@ -169,7 +204,7 @@ internal sealed class HtmlCheck
                 break;
             case State.AfterQuoted:
                 _state = State.BeforeName;
-                Feed(c);
+                Step(c);
                 break;
             case State.Declaration:
                 Declaration(c);
@@ -213,7 +248,7 @@ internal sealed class HtmlCheck
         else
         {
             _state = State.BeforeName;
-            Feed(c);
+            Step(c);
         }
     }
 
@@ -320,7 +355,7 @@ internal sealed class HtmlCheck
                 StartTag(_raw[0], true);
                 _tag.Clear().Append(_raw);
                 _state = State.BeforeName;
-                Feed(c);
+                Step(c);
                 return;
             }
             var text = _pending.ToString();
@@ -343,14 +378,20 @@ internal sealed class HtmlCheck
         _inner.Feed(c);
     }
 
-    /// <summary>Beide Lesarten treffen sich hier wieder, wenn auch die andere gerade in gewöhnlichem Text steht. Was sie bis dahin fand, zählt.</summary>
+    /// <summary>Beide Lesarten treffen sich hier wieder, wenn auch die andere gerade in gewöhnlichem Text steht; sonst läuft sie weiter mit. Was sie bis dahin fand, zählt.</summary>
     private void EndInner()
     {
         if (_inner is not { } inner) return;
         _inner = null;
         Active |= inner.Active;
         Unclear |= inner.Unclear;
-        Ambiguous |= inner.Ambiguous || _state == State.Raw && inner._state != State.Data;
+        Ambiguous |= inner.Ambiguous;
+        if (_state != State.Raw || inner.Active || inner is { _state: State.Data, _behind: null }) return;
+        // Der Anfang des Endes („</style“) steht schon da
+        for (var i = 0; i < _pending.Length; i++) inner.Feed(_pending[i]);
+        _behind ??= [];
+        if (_behind.Count < MostBehind) _behind.Add(inner);
+        else Ambiguous = true;
     }
 
     private static bool IsSpace(char c) => c is ' ' or '\t' or '\n' or '\r' or '\f';

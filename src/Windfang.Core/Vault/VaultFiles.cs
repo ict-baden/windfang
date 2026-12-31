@@ -35,8 +35,8 @@ internal sealed record VaultLimits
 }
 
 /// <summary>
-/// Platz auf dem Laufwerk des Datenordners, der einer laufenden Prüfung zugesagt, aber noch nicht beschrieben ist. Beim freien Platz sieht man ihn nicht; Uploads rechnen ihn deshalb mit, wie die
-/// Prüfung umgekehrt die angekündigten Uploads.
+/// Platz, der einer laufenden Prüfung zugesagt, aber noch nicht beschrieben ist. Beim freien Platz sieht man ihn nicht; Uploads rechnen ihn deshalb mit, wenn der Tresor auf demselben Laufwerk
+/// liegt (<see cref="InspectionVolume"/>), wie die Prüfung umgekehrt die angekündigten Uploads.
 /// </summary>
 internal sealed class PromisedSpace
 {
@@ -45,6 +45,29 @@ internal sealed class PromisedSpace
     public long Bytes => Interlocked.Read(ref _bytes);
 
     public void Add(long bytes) => Interlocked.Add(ref _bytes, bytes);
+}
+
+/// <summary>
+/// Laufwerk, auf dem die Prüfung auspackt, und wer es mit ihr teilt. Gefragt wird jedes Mal neu, denn Laufwerke kommen und gehen. Lässt es sich nicht feststellen, gilt es als geteilt.
+/// </summary>
+internal sealed class InspectionVolume(DataFolder folder, WindfangOptions options)
+{
+    private readonly string _unpacked = folder.Path(options.InspectionFolder);
+    private readonly string _vault = folder.Path(options.VaultFolder);
+
+    /// <summary>Vergleicht zwei Ordner; Tests setzen etwas anderes ein.</summary>
+    public Func<string, string, bool?> AreSame { get; init; } = Volumes.AreSame;
+
+    /// <summary>Freier Platz an einem Ort; Tests setzen etwas anderes ein.</summary>
+    public Func<string, long?> Free { get; init; } = FoundationNotices.FreeBytes;
+
+    /// <summary>Der Tresor liegt auf demselben Laufwerk.</summary>
+    public bool IsWithVault => AreSame(_unpacked, _vault) != false;
+
+    /// <summary>Der Datenordner mit der Datenbank liegt auf demselben Laufwerk.</summary>
+    public bool IsWithData => AreSame(_unpacked, folder.Root) != false;
+
+    public long? FreeBytes() => Free(_unpacked);
 }
 
 /// <summary>

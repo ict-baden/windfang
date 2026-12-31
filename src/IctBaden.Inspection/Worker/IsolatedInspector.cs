@@ -179,12 +179,12 @@ public sealed class IsolatedInspector(IsolatedInspectorOptions options) : IFileI
                         // Mehr als das Doppelte des Erlaubten braucht keine Prüfung, und zurückgeben lässt sich nur, was genehmigt war
                         if (bytes is 0 or > HeldMemory.Step || bytes < -taken || taken > 2 * Math.Max(start.Policy.MaxExpandedBytes, HeldMemory.Step)) throw new InvalidDataException("Unzulässige Bitte um Platz.");
                         if (bytes < 0) space.Return(-bytes);
-                        else if (!await space.TakeAsync(bytes, ct).ConfigureAwait(false))
+                        else
                         {
-                            await Frames.WriteAsync(input, FrameKind.Failed, default, ct).ConfigureAwait(false);
-                            break;
+                            var answer = await space.TakeAsync(bytes, ct).ConfigureAwait(false);
+                            await Frames.WriteAsync(input, answer switch { SpaceAnswer.Granted => FrameKind.Data, SpaceAnswer.TooLarge => FrameKind.Never, _ => FrameKind.Failed }, default, ct).ConfigureAwait(false);
+                            if (answer != SpaceAnswer.Granted) break;
                         }
-                        else await Frames.WriteAsync(input, FrameKind.Data, default, ct).ConfigureAwait(false);
                         taken += bytes;
                         break;
                     case FrameKind.Report:

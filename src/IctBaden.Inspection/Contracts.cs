@@ -106,13 +106,26 @@ public interface IFileInspector
     Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, CancellationToken ct);
 }
 
+/// <summary>Antwort auf eine Bitte um Platz.</summary>
+public enum SpaceAnswer
+{
+    /// <summary>Genehmigt.</summary>
+    Granted,
+
+    /// <summary>Gerade ist zu wenig frei; später kann es reichen.</summary>
+    Busy,
+
+    /// <summary>So viel bekommt eine einzelne Prüfung hier nie.</summary>
+    TooLarge,
+}
+
 /// <summary>
 /// Genehmigt einer Prüfung Platz für entpackte Daten auf dem Datenträger, Stück für Stück und bevor etwas geschrieben wird. Beim Verwerfen gilt alles als zurückgegeben.
 /// </summary>
 public interface ITempSpace : IDisposable
 {
-    /// <summary>Bittet um weitere Bytes; <c>false</c>, wenn zu wenig frei bliebe. Was vorher genehmigt wurde, ist dann schon geschrieben.</summary>
-    ValueTask<bool> TakeAsync(long bytes, CancellationToken ct);
+    /// <summary>Bittet um weitere Bytes. Was vorher genehmigt wurde, ist dann schon geschrieben.</summary>
+    ValueTask<SpaceAnswer> TakeAsync(long bytes, CancellationToken ct);
 
     /// <summary>Gibt Platz zurück; die Daten sind gelöscht.</summary>
     void Return(long bytes);

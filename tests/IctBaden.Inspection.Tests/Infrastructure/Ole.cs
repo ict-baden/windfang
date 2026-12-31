@@ -132,14 +132,51 @@ internal static class Ole
         return stream.ToArray();
     }
 
-    /// <summary>Anfang eines Word-Dokuments.</summary>
+    /// <summary>Dokument von Word 6: Der Text steht an einem Stück, eine Tabelle gibt es nicht.</summary>
     public static byte[] WordStream(bool encrypted, string text)
     {
         var data = new byte[5000];
-        data[0] = 0xEC;
-        data[1] = 0xA5;
+        BinaryPrimitives.WriteUInt16LittleEndian(data, 0xA5DC);
+        data[2] = 101;
         data[11] = encrypted ? (byte)1 : (byte)0;
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x18), 1000);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(0x1C), 1000 + text.Length);
         Encoding.Latin1.GetBytes(text).CopyTo(data, 1000);
         return data;
+    }
+
+    /// <summary>Dokument von Word 97 bis 2003. Jedes Stück liegt woanders, abwechselnd mit einem und zwei Byte je Zeichen; in der Datei steht das letzte zuerst.</summary>
+    public static (string Name, byte[]? Data)[] Word97(string? template, params string[] pieces)
+    {
+        var data = new byte[4000 + 4 * pieces.Sum(p => p.Length + 10)];
+        BinaryPrimitives.WriteUInt16LittleEndian(data, 0xA5EC);
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(2), 0xC1);
+        data[11] = 2; // 1Table
+        data[32] = 14;
+        data[62] = 22;
+        data[152] = 0x5D;
+        var (at, place) = (0, data.Length);
+        var (places, list) = (new MemoryStream(), new MemoryStream());
+        places.Write(BitConverter.GetBytes(0));
+        for (var i = 0; i < pieces.Length; i++)
+        {
+            var wide = i % 2 == 1;
+            var bytes = (wide ? Encoding.Unicode : Encoding.Latin1).GetBytes(pieces[i]);
+            place = (place - bytes.Length - 8) & ~1;
+            bytes.CopyTo(data, place);
+            places.Write(BitConverter.GetBytes(at += pieces[i].Length));
+            list.Write([0, 0, .. BitConverter.GetBytes(wide ? (uint)place : (uint)place * 2 | 0x40000000), 0, 0]);
+        }
+        byte[] table = [2, .. BitConverter.GetBytes((int)(places.Length + list.Length)), .. places.ToArray(), .. list.ToArray()];
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(418), 0);
+        BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(422), table.Length);
+        if (template is not null)
+        {
+            byte[] names = [0xFF, 0xFF, 2, 0, 0, 0, 0, 0, .. BitConverter.GetBytes((ushort)template.Length), .. Encoding.Unicode.GetBytes(template)];
+            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(410), table.Length);
+            BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(414), names.Length);
+            table = [.. table, .. names];
+        }
+        return [("WordDocument", data), ("1Table", table)];
     }
 }

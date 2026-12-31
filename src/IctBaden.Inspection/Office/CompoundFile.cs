@@ -6,12 +6,29 @@ using IctBaden.Inspection.Content;
 namespace IctBaden.Inspection.Office;
 
 /// <summary>Eintrag im Verzeichnis eines OLE-Behälters.</summary>
-/// <param name="Name">Name.</param>
-/// <param name="IsStream">Datenstrom, sonst Ordner.</param>
-/// <param name="Start">Erster Sektor.</param>
-/// <param name="Length">Länge.</param>
-/// <param name="AtRoot">Direkt unter der Wurzel; nur dort suchen Programme nach dem eigentlichen Dokument.</param>
-internal sealed record CompoundEntry(string Name, bool IsStream, uint Start, long Length, bool AtRoot);
+/// <param name="name">Name.</param>
+/// <param name="isStream">Datenstrom, sonst Ordner.</param>
+/// <param name="start">Erster Sektor.</param>
+/// <param name="length">Länge.</param>
+internal sealed class CompoundEntry(string name, bool isStream, uint start, long length)
+{
+    public string Name => name;
+    public bool IsStream => isStream;
+    public uint Start => start;
+    public long Length => length;
+
+    /// <summary>Direkt unter der Wurzel; nur dort suchen Programme nach dem eigentlichen Dokument.</summary>
+    public bool AtRoot { get; init; }
+
+    /// <summary>Ordner, in dem der Eintrag liegt; <c>null</c> an der Wurzel oder wenn er nirgends hängt.</summary>
+    public CompoundEntry? Folder { get; set; }
+
+    /// <summary>Alle Ordner darüber, von innen nach außen.</summary>
+    public IEnumerable<CompoundEntry> Folders()
+    {
+        for (var folder = Folder; folder is not null; folder = folder.Folder) yield return folder;
+    }
+}
 
 /// <summary>
 /// Liest den OLE-Behälter (alte Office-Dateien, MSI, eingebettete Objekte). Gesucht wird in allen Einträgen, auch in solchen, die im Baum nicht hängen: Ein Prüfer darf nicht weniger sehen als
@@ -99,25 +116,40 @@ internal sealed class CompoundFile
     }
 
     /// <summary>Datenstrom, höchstens <paramref name="limit"/> Byte; <c>null</c>, wenn die Kette nicht stimmt.</summary>
-    public byte[]? Read(CompoundEntry entry, long limit)
+    public byte[]? Read(CompoundEntry entry, int limit) => Open(entry)?.Take(0, limit);
+
+    /// <summary>Datenstrom, ohne ihn zu kopieren; er gilt, solange der Behälter offen ist. <c>null</c>, wenn die Kette nicht stimmt.</summary>
+    public FileContent? Open(CompoundEntry entry)
     {
-        var length = Math.Min(entry.Length, limit);
-        if (length == 0) return [];
-        if (entry.Length < SmallStream)
+        if (entry.Length == 0) return new MemoryContent(default);
+        if (entry.Length >= SmallStream) return Sectors(entry.Start, entry.Length) is { } sectors ? new StreamContent(_content, sectors, _sectorBytes, entry.Length) : null;
+        var small = new byte[entry.Length];
+        var sector = entry.Start;
+        for (long done = 0; done < small.Length; done += MiniSectorBytes)
         {
-            var small = new byte[length];
-            var sector = entry.Start;
-            for (long done = 0; done < length; done += MiniSectorBytes)
-            {
-                var from = (long)sector * MiniSectorBytes;
-                var take = (int)Math.Min(MiniSectorBytes, length - done);
-                if (sector >= _miniTable.Length || from + take > _miniStream.Length) return null;
-                _miniStream.AsSpan((int)from, take).CopyTo(small.AsSpan((int)done));
-                sector = _miniTable[sector];
-            }
-            return small;
+            var from = (long)sector * MiniSectorBytes;
+            var take = (int)Math.Min(MiniSectorBytes, small.Length - done);
+            if (sector >= _miniTable.Length || from + take > _miniStream.Length) return null;
+            _miniStream.AsSpan((int)from, take).CopyTo(small.AsSpan((int)done));
+            sector = _miniTable[sector];
         }
-        return Chain(entry.Start, length);
+        return new MemoryContent(small);
+    }
+
+    /// <summary>Sektoren eines Stroms dieser Länge; <c>null</c>, wenn die Kette vorher endet oder über die Datei hinausreicht.</summary>
+    private uint[]? Sectors(uint sector, long length)
+    {
+        var count = (length + _sectorBytes - 1) / _sectorBytes;
+        if (count > _table.Length) return null;
+        var sectors = new uint[count];
+        for (var i = 0; i < sectors.Length; i++)
+        {
+            var bytes = Math.Min(_sectorBytes, length - (long)i * _sectorBytes);
+            if (sector >= _table.Length || Offset(sector, _sectorBytes) + bytes > _content.Length) return null;
+            sectors[i] = sector;
+            sector = _table[sector];
+        }
+        return sectors;
     }
 
     /// <summary>Alle Ströme dieses Namens, in jedem Ordner.</summary>
@@ -134,8 +166,9 @@ internal sealed class CompoundFile
         // 128 Byte je Eintrag; die Grenze der Strecke für Einträge gilt auch hier
         var directory = Chain(start, Math.Min(_content.Length, (examination.Policy.MaxEntries + 1L) * 128), true);
         if (directory is null || directory.Length < 128) return false;
-        var children = Tree(directory);
+        var parents = Tree(directory);
         var entries = new List<CompoundEntry>();
+        var places = new CompoundEntry?[parents.Length];
         CompoundEntry? root = null;
         for (var at = 0; at + 128 <= directory.Length; at += 128)
         {
@@ -147,7 +180,8 @@ internal sealed class CompoundFile
             // Fassung 3 nutzt nur die unteren 32 Bit, oben steht manchmal Unsinn
             if (_sectorBytes == 512) length &= uint.MaxValue;
             if (length < 0 || kind == 2 && length > _content.Length) return false;
-            var entry = new CompoundEntry(Encoding.Unicode.GetString(record[..nameBytes]), kind == 2, BinaryPrimitives.ReadUInt32LittleEndian(record[116..]), length, children.Contains(at / 128));
+            var entry = new CompoundEntry(Encoding.Unicode.GetString(record[..nameBytes]), kind == 2, BinaryPrimitives.ReadUInt32LittleEndian(record[116..]), length) { AtRoot = parents[at / 128] == 0 };
+            places[at / 128] = entry;
             if (kind == 5)
             {
                 root ??= entry;
@@ -156,6 +190,7 @@ internal sealed class CompoundFile
             else entries.Add(entry);
         }
         if (root is null) return false;
+        for (var i = 1; i < places.Length; i++) if (places[i] is { } placed && parents[i] > 0) placed.Folder = places[parents[i]];
         examination.CountEntries(entries.Count);
         Entries = entries;
 
@@ -172,12 +207,14 @@ internal sealed class CompoundFile
     }
 
     /// <summary>
-    /// Geht den Baum ab, wie es Programme tun: Jeder Eintrag nennt seine Nachbarn links und rechts und ein Ordner sein erstes Kind. Liefert die Einträge direkt unter der Wurzel.
+    /// Geht den Baum ab, wie es Programme tun: Jeder Eintrag nennt seine Nachbarn links und rechts und ein Ordner sein erstes Kind. Liefert zu jedem Eintrag den Ordner, in dem er
+    /// liegt: 0 für die Wurzel, -1, wenn er nirgends hängt.
     /// </summary>
-    private HashSet<int> Tree(byte[] directory)
+    private int[] Tree(byte[] directory)
     {
         var count = directory.Length / 128;
-        var top = new HashSet<int>();
+        var parents = new int[count];
+        Array.Fill(parents, -1);
         var seen = new HashSet<int> { 0 };
         var folders = new Queue<int>([0]);
         var open = new Stack<uint>();
@@ -198,14 +235,14 @@ internal sealed class CompoundFile
                 var name = Encoding.Unicode.GetString(directory, at * 128, nameBytes);
                 // Ein Nullzeichen beendet den Namen in manchem Programm früher
                 if (!names.Add(name) || name.Contains('\0')) Ambiguous = true;
-                if (folder == 0) top.Add(at);
+                parents[at] = folder;
                 if (directory[at * 128 + 66] == 1) folders.Enqueue(at);
                 open.Push(Field(at, 68));
                 open.Push(Field(at, 72));
             }
         }
         for (var i = 1; i < count; i++) if (directory[i * 128 + 66] is 1 or 2 or 5 && !seen.Contains(i)) Ambiguous = true;
-        return top;
+        return parents;
 
         uint Field(int entry, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(directory.AsSpan(entry * 128 + offset));
     }
@@ -232,4 +269,18 @@ internal sealed class CompoundFile
     }
 
     private static long Offset(uint sector, int sectorBytes) => (sector + 1L) * sectorBytes;
+
+    /// <summary>Ein Strom aus Sektoren, die irgendwo in der Datei liegen.</summary>
+    private sealed class StreamContent(FileContent file, uint[] sectors, int sectorBytes, long length) : FileContent
+    {
+        public override long Length => length;
+
+        public override int Read(long offset, Span<byte> buffer)
+        {
+            if (offset >= length || buffer.Length == 0) return 0;
+            var within = (int)(offset % sectorBytes);
+            var bytes = (int)Math.Min(Math.Min(buffer.Length, sectorBytes - within), length - offset);
+            return file.Read(Offset(sectors[offset / sectorBytes], sectorBytes) + within, buffer[..bytes]);
+        }
+    }
 }

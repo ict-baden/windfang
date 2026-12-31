@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 using System.Buffers.Binary;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
 using IctBaden.Inspection.Content;
 
 namespace IctBaden.Inspection.Office;
@@ -10,6 +13,9 @@ internal static class OfficeBinary
     /// <summary>Druckereinstellungen sind ein Block des Druckertreibers ohne festen Aufbau; größer sind sie nie.</summary>
     private const int LargestPrinterSettings = 1 << 20;
 
+    /// <summary>So groß werden Angaben, die ein Zusatzprogramm in einer Arbeitsmappe ablegt, und Signaturen eines Makroprojekts höchstens.</summary>
+    private const int LargestProperty = 1 << 20;
+
     /// <summary>Gehört dieser Teil zu den bekannten harmlosen?</summary>
     /// <param name="content">Inhalt.</param>
     /// <param name="type">Inhaltstyp, klein geschrieben; leer, wenn keiner angegeben ist.</param>
@@ -17,10 +23,15 @@ internal static class OfficeBinary
     {
         Span<byte> buffer = stackalloc byte[96];
         var head = buffer[..content.ReadUpTo(0, buffer)];
-        return IsMetafile(head, content.Length) || IsMedia(head, type) || IsFont(head, content.Length)
+        return IsMetafile(head, content.Length) || IsPict(content, type) || IsMedia(head, type) || IsModel(head, content.Length, type) || IsFont(head, content.Length)
+            || type.EndsWith(".customproperty", StringComparison.Ordinal) && content.Length <= LargestProperty && IsWideText(content)
+            // Dass Makros darin sind, steht schon beim Projekt selbst
+            || type.Contains(".vbaprojectsignature", StringComparison.Ordinal) && content.Length <= LargestProperty
             || type.EndsWith(".printersettings", StringComparison.Ordinal) && content.Length <= LargestPrinterSettings
             || type.EndsWith(".digital-signature-certificate", StringComparison.Ordinal) && IsCertificate(head, content.Length);
     }
+
+    public static bool IsMetafile(FileContent content) => IsMetafile(content.Take(0, 96), content.Length);
 
     /// <summary>EMF, WMF, das Bildformat von LibreOffice und JPEG XR.</summary>
     private static bool IsMetafile(ReadOnlySpan<byte> head, long length)
@@ -33,12 +44,41 @@ internal static class OfficeBinary
             && BinaryPrimitives.ReadUInt32LittleEndian(head[6..]) * 2L <= length + 2;
     }
 
+    /// <summary>PICT vom Mac: Rahmen, dann die Fassung. Davor stehen in einer Datei 512 Byte, die niemand liest; in Dokumenten fehlen sie oft.</summary>
+    private static bool IsPict(FileContent content, string type)
+    {
+        if (!type.StartsWith("image/", StringComparison.Ordinal) || !type.Contains("pict", StringComparison.Ordinal)) return false;
+        Span<byte> version = stackalloc byte[4];
+        foreach (var at in (ReadOnlySpan<int>)[10, 522])
+            if (content.TryRead(at, version) && (version.SequenceEqual((ReadOnlySpan<byte>)[0x00, 0x11, 0x02, 0xFF]) || version[..2].SequenceEqual((ReadOnlySpan<byte>)[0x11, 0x01]))) return true;
+        return false;
+    }
+
+    /// <summary>3D-Modell (glTF) oder die Tabellen von Power Pivot.</summary>
+    private static bool IsModel(ReadOnlySpan<byte> head, long length, string type)
+    {
+        if (head.Length >= 20 && head.StartsWith("glTF"u8)) return BinaryPrimitives.ReadUInt32LittleEndian(head[4..]) == 2 && BinaryPrimitives.ReadUInt32LittleEndian(head[8..]) == length;
+        if (!type.EndsWith(".model+data", StringComparison.Ordinal)) return false;
+        if (head.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xFE])) head = head[2..];
+        return head.StartsWith(MemoryMarshal.AsBytes("STREAM_STORAGE_SIGNATURE_".AsSpan()));
+    }
+
+    /// <summary>Gewöhnlicher Text in UTF-16, auch ohne Kennung am Anfang.</summary>
+    private static bool IsWideText(FileContent content)
+    {
+        if (content.Length % 2 != 0) return false;
+        var text = Encoding.Unicode.GetString(content.Take(0, LargestProperty)).TrimEnd('\0');
+        return text.Length > 0 && text.EnumerateRunes().All(r => r != Rune.ReplacementChar && (!Rune.IsControl(r) || Rune.IsWhiteSpace(r)) && Rune.GetUnicodeCategory(r) is not (UnicodeCategory.OtherNotAssigned or UnicodeCategory.PrivateUse));
+    }
+
     private static bool IsMedia(ReadOnlySpan<byte> head, string type)
     {
         if (head.Length < 12) return false;
         var kind = head[8..12];
         return head[4..8].SequenceEqual("ftyp"u8) || head.StartsWith("RIFF"u8) && (kind.SequenceEqual("WAVE"u8) || kind.SequenceEqual("AVI "u8)) || head.StartsWith("ID3"u8) || head.StartsWith("OggS"u8)
             || head.StartsWith("fLaC"u8) || head.StartsWith("MThd"u8) || head.StartsWith((ReadOnlySpan<byte>)[0x1A, 0x45, 0xDF, 0xA3]) || head.StartsWith((ReadOnlySpan<byte>)[0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11])
+            || head.StartsWith("FORM"u8) && kind[..3].SequenceEqual("AIF"u8) || head.StartsWith(".snd"u8) || head[4..8].SequenceEqual("moov"u8) && type.StartsWith("video/", StringComparison.Ordinal)
+            || head.StartsWith((ReadOnlySpan<byte>)[0, 0, 1, 0xBA]) || head.StartsWith((ReadOnlySpan<byte>)[0, 0, 1, 0xB3]) || head.StartsWith((ReadOnlySpan<byte>)[0, 0, 0, 0x0C, (byte)'j', (byte)'P', 0x20, 0x20])
             || head[0] == 0xFF && (head[1] & 0xE6) == 0xE2 && type.StartsWith("audio/", StringComparison.Ordinal); // MP3 ohne Kopf: Die Kennung ist zu kurz, um allein zu zählen
     }
 

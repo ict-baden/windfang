@@ -6,16 +6,16 @@ namespace IctBaden.Inspection.Content;
 /// <param name="reserve">So viel bleibt immer frei.</param>
 internal sealed class FolderSpace(string folder, long reserve = 1L << 30) : ITempSpace
 {
-    public ValueTask<bool> TakeAsync(long bytes, CancellationToken ct)
+    public ValueTask<SpaceAnswer> TakeAsync(long bytes, CancellationToken ct)
     {
         try
         {
-            return ValueTask.FromResult(new DriveInfo(folder).AvailableFreeSpace - bytes >= reserve);
+            return ValueTask.FromResult(new DriveInfo(folder).AvailableFreeSpace - bytes >= reserve ? SpaceAnswer.Granted : SpaceAnswer.Busy);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             // Netzlaufwerke nennen ihn manchmal nicht; dann meldet sich erst das volle Laufwerk
-            return ValueTask.FromResult(true);
+            return ValueTask.FromResult(SpaceAnswer.Granted);
         }
     }
 
@@ -25,4 +25,8 @@ internal sealed class FolderSpace(string folder, long reserve = 1L << 30) : ITem
 }
 
 /// <summary>Für die entpackten Daten ist auf dem Datenträger kein Platz.</summary>
-internal sealed class SpaceRefusedException() : IOException("Für entpackte Daten ist zu wenig Platz.");
+/// <param name="forGood">Auch später nicht.</param>
+internal sealed class SpaceRefusedException(bool forGood) : IOException("Für entpackte Daten ist zu wenig Platz.")
+{
+    public bool ForGood => forGood;
+}

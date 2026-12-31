@@ -56,7 +56,8 @@ internal sealed class OfficeParts(ExaminedFile file, bool openDocument, bool bin
     /// <summary>Prüft einen Teil.</summary>
     public void Check(OfficePart part, FileContent content, string path)
     {
-        if (openDocument && (part.Lower.StartsWith("basic/", StringComparison.Ordinal) || part.Lower.StartsWith("scripts/", StringComparison.Ordinal)) && content.Length > 0) Macros = true;
+        // Auch ein eingebettetes Dokument („Object 1/…“) hat diese Ordner
+        if (openDocument && content.Length > 0 && part.Lower.Split('/')[..^1].Any(f => f is "basic" or "scripts")) Macros = true;
         if (content.Length == 0) return;
 
         var type = TypeDetector.Detect(content);
@@ -70,6 +71,8 @@ internal sealed class OfficeParts(ExaminedFile file, bool openDocument, bool bin
             case "png" or "jpeg" or "gif" or "bmp" or "tiff" or "webp" or "ico":
                 if (ZipDirectory.EndsLikeZip(content)) _findings.Add(FindingIds.ArchivePrefix, Verdict.Blocked, path);
                 _examination.Image(type, content, path);
+                return;
+            case "gzip" when IsPackedPicture(part) && PackedPicture(content):
                 return;
             default:
                 Embedded(part, content, path);
@@ -117,23 +120,19 @@ internal sealed class OfficeParts(ExaminedFile file, bool openDocument, bool bin
     private void Object(FileContent content, string path, bool control)
     {
         var inner = CompoundFile.Open(content, _examination);
-        if (inner is not null && OleCheck.HasMacros(inner))
+        if (inner is null)
         {
-            Macros = true;
-            OleCheck.Embedded(inner, _examination, path, Inside());
+            _findings.Add(FindingIds.OfficeOle, _examination.Active, path);
+            // Hineingesehen hat niemand; das gilt auch, wo aktive Inhalte erlaubt sind
+            _findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, path);
             return;
         }
+        if (OleCheck.HasMacros(inner)) Macros = true;
         // Zustände von ActiveX-Elementen liegen ebenfalls in OLE; der Rest ist ein eingebettetes Objekt
-        if (control && inner is not null && !OleCheck.HasPackage(inner)) return;
-        _findings.Add(FindingIds.OfficeOle, _examination.Active, path);
-        if (inner is not null)
-        {
-            // Eine alte Arbeitsmappe im Dokument kann alles, was eine einzelne auch kann
-            OleCheck.Documents(inner, _examination, path);
-            OleCheck.Embedded(inner, _examination, path, Inside());
-        }
-        // Hineingesehen hat niemand; das gilt auch, wo aktive Inhalte erlaubt sind
-        else _findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, path);
+        else if (!control || OleCheck.HasPackage(inner)) _findings.Add(FindingIds.OfficeOle, _examination.Active, path);
+        // Eine alte Arbeitsmappe im Dokument kann alles, was eine einzelne auch kann
+        OleCheck.Documents(inner, _examination, path);
+        OleCheck.Streams(inner, _examination, path, Inside);
     }
 
     private void Embedded(OfficePart part, FileContent content, string path)
@@ -148,13 +147,18 @@ internal sealed class OfficeParts(ExaminedFile file, bool openDocument, bool bin
         try
         {
             using var stream = content.OpenStream();
-            XmlCheck.Read(stream, _examination.Cancelled, markup.Visit);
+            XmlCheck.Read(stream, _examination.Cancelled, markup.Visit, openDocument ? DocumentTypes.Reference : DocumentTypes.None);
         }
-        catch (XmlRejectedException)
+        catch (XmlRejectedException ex)
         {
             // Der Grund steht dann im Manifest
             if (openDocument && encrypted()) return;
-            // Zeichnungen im alten VML schreibt Excel manchmal selbst nicht ganz sauber; und wo gar kein XML angekündigt war, ist es wohl keines
+            if (ex.Id == FindingIds.XmlDamaged && part.Type.EndsWith(".vmldrawing", StringComparison.Ordinal))
+            {
+                Drawing(content, path);
+                return;
+            }
+            // Wo gar kein XML angekündigt war, ist es wohl keines
             if (part.IsXml || openDocument) _findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, path);
             else _findings.Add(FindingIds.OfficeUnknownPart, Verdict.Unchecked, path);
             return;
@@ -163,6 +167,30 @@ internal sealed class OfficeParts(ExaminedFile file, bool openDocument, bool bin
         if (markup.Encrypted && openDocument && part.Lower == "meta-inf/manifest.xml") _findings.Add(FindingIds.OfficeEncrypted, Verdict.Unchecked, file.Path);
         // Gelesen ist er, aber das Programm behandelt ihn vielleicht als etwas anderes
         if (!openDocument && !part.IsXml && !part.Type.EndsWith(".vmldrawing", StringComparison.Ordinal) && !part.Type.StartsWith("image/svg", StringComparison.Ordinal)) _findings.Add(FindingIds.OfficeUnknownPart, Verdict.Unchecked, path);
+    }
+
+    /// <summary>
+    /// Zeichnung im alten VML, die kein sauberes XML ist: Excel schreibt darin selbst „&lt;br&gt;“ und liest sie wie eine Webseite. Genauso wird sie hier gelesen.
+    /// </summary>
+    private void Drawing(FileContent content, string path)
+    {
+        if (TextProbe.Probe(content) is not { } kind)
+        {
+            _findings.Add(FindingIds.OfficeUnknownPart, Verdict.Unchecked, path);
+            return;
+        }
+        var page = HtmlCheck.Run(content, kind, _examination.Cancelled);
+        if (page.Active) _findings.Add(FindingIds.MarkupActive, _examination.Active, path);
+        else if (page.Ambiguous || page.Unclear) _findings.Add(FindingIds.MarkupUnclear, page.Ambiguous ? Verdict.Blocked : Verdict.Unchecked, path);
+    }
+
+    /// <summary>EMF und WMF liegen oft gepackt in einem Dokument.</summary>
+    private static bool IsPackedPicture(OfficePart part) => part.Type is "image/x-emz" or "image/x-wmz" or "image/emz" or "image/wmz" || NameRules.Extension(part.FileName) is "emz" or "wmz";
+
+    private bool PackedPicture(FileContent content)
+    {
+        using var picture = GzipCheck.Unpack(content, _examination);
+        return picture is not null && OfficeBinary.IsMetafile(picture);
     }
 
     /// <summary>

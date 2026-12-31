@@ -41,10 +41,13 @@ public static class InspectWorker
     /// <summary>Den Datenträger kennt nur der Server: Er weiß, was andere Prüfungen und Uploads noch brauchen.</summary>
     private sealed class RemoteSpace(Stream input, Stream output) : ITempSpace
     {
-        public async ValueTask<bool> TakeAsync(long bytes, CancellationToken ct)
+        public async ValueTask<SpaceAnswer> TakeAsync(long bytes, CancellationToken ct)
         {
             await SendAsync(bytes, ct).ConfigureAwait(false);
-            return await Frames.ReadHeadAsync(input, ct).ConfigureAwait(false) switch { (FrameKind.Data, 0) => true, (FrameKind.Failed, _) => false, _ => throw new IOException("Der Server antwortet nicht.") };
+            return await Frames.ReadHeadAsync(input, ct).ConfigureAwait(false) switch
+            {
+                (FrameKind.Data, 0) => SpaceAnswer.Granted, (FrameKind.Failed, _) => SpaceAnswer.Busy, (FrameKind.Never, _) => SpaceAnswer.TooLarge, _ => throw new IOException("Der Server antwortet nicht."),
+            };
         }
 
         // Aufgerufen auch beim Aufräumen nach einem Abbruch; dann ist die Leitung vielleicht schon zu, und der Server gibt ohnehin alles frei

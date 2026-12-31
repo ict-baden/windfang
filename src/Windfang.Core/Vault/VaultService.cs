@@ -13,7 +13,7 @@ namespace Windfang.Core.Vault;
 /// Umsetzung von <see cref="IVault"/>. Beim Hochladen gilt immer der Stand der Datenbank: Er rückt erst vor, wenn das Stück fest auf der Platte liegt. Was nach einem Absturz dahinter noch
 /// in der Datei steht, verwirft das nächste Stück.
 /// </summary>
-internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, ISecretProtector secrets, IStamps stamps, PromisedSpace promised, IEventLog events, Clock clock, ILogger<VaultService> log) : IVault, IDisposable
+internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, ISecretProtector secrets, IStamps stamps, PromisedSpace promised, InspectionVolume inspection, IEventLog events, Clock clock, ILogger<VaultService> log) : IVault, IDisposable
 {
     private const string Uploading = "uploading";
     private const string Sealed = "sealed";
@@ -44,7 +44,7 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
     {
         if (files.FreeBytes() is not { } free) return;
         var own = await AnnouncedAsync(tx, owner);
-        var usable = free - promised.Bytes - (await AnnouncedAsync(tx) - own) - limits.Reserve;
+        var usable = free - (inspection.IsWithVault ? promised.Bytes : 0) - (await AnnouncedAsync(tx) - own) - limits.Reserve;
         var left = Math.Min(usable, (long)(usable * limits.OwnerShare)) - own;
         if (OnDisk(size) > left) throw VaultErrors.DiskFull.With(("needed", ToMegabytes(OnDisk(size))), ("free", Math.Max(0, left) >> 20));
     }

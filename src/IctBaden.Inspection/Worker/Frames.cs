@@ -23,8 +23,11 @@ internal enum FrameKind : byte
     /// <summary>Hilfsprozess: Ergebnis; danach endet er.</summary>
     Report = 5,
 
-    /// <summary>Hilfsprozess: Platz auf dem Datenträger, als Zahl mit Vorzeichen. Eine Bitte beantwortet der Server mit <see cref="Data"/> ohne Inhalt oder <see cref="Failed"/>, eine Rückgabe gar nicht.</summary>
+    /// <summary>Hilfsprozess: Platz auf dem Datenträger, als Zahl mit Vorzeichen. Eine Bitte beantwortet der Server mit <see cref="Data"/> ohne Inhalt, <see cref="Failed"/> oder <see cref="Never"/>, eine Rückgabe gar nicht.</summary>
     Space = 6,
+
+    /// <summary>Server: So viel Platz gibt es für eine Prüfung nie.</summary>
+    Never = 7,
 }
 
 /// <summary>Auftrag. Er nennt weder Pfad noch Schlüssel.</summary>
@@ -65,7 +68,7 @@ internal static class Frames
         if (read < head.Length) throw new EndOfStreamException();
         var kind = (FrameKind)head[0];
         var length = BinaryPrimitives.ReadInt32LittleEndian(head.AsSpan(1));
-        var largest = kind switch { FrameKind.Start or FrameKind.Report => LargestMessage, FrameKind.Data => LargestRead, FrameKind.Read => 12, FrameKind.Failed => 0, FrameKind.Space => 8, _ => -1 };
+        var largest = kind switch { FrameKind.Start or FrameKind.Report => LargestMessage, FrameKind.Data => LargestRead, FrameKind.Read => 12, FrameKind.Failed or FrameKind.Never => 0, FrameKind.Space => 8, _ => -1 };
         if (length < 0 || length > largest) throw new InvalidDataException("Unzulässige Nachricht.");
         return (kind, length);
     }

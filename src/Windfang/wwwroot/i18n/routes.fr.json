@@ -45,7 +45,7 @@
   "routes.field.maxDepth": "Archives dans des archives, au plus",
   "routes.field.maxEntries": "Fichiers dans une archive, au plus",
   "routes.field.maxExpandedMegabytes": "Décompressé, au plus",
-  "routes.field.maxExpandedMegabytes.help": "Jamais plus que ce que tous les analyseurs obligatoires lisent en entier.",
+  "routes.field.maxExpandedMegabytes.help": "Jamais plus que ce que tous les analyseurs obligatoires lisent en entier. Pour la décompression, un fichier reçoit jusqu’à 8 Go d’espace disque, et jusqu’à la moitié de l’espace libre sur les grands disques.",
   "routes.field.maxMegabytes": "Plus gros envoi",
   "routes.field.maxMegabytes.help": "Tous les fichiers ensemble. Vide : sans limite.",
   "routes.field.maxRatio": "Grossit au plus de ce facteur à la décompression",

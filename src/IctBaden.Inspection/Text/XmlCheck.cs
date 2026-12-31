@@ -13,6 +13,19 @@ internal sealed class XmlRejectedException(string id, int line) : Exception
     public int Line => line;
 }
 
+/// <summary>Welche Angabe zur Dokumentart am Anfang stehen darf. Eigene Regeln der Datei sind nie erlaubt.</summary>
+internal enum DocumentTypes
+{
+    /// <summary>Keine.</summary>
+    None,
+
+    /// <summary>Der bei XHTML übliche Verweis. Gelesen wird dafür nur die mitgelieferte Liste der Zeichennamen.</summary>
+    Xhtml,
+
+    /// <summary>Ein bloßer Verweis, wie ihn OpenOffice bis Fassung 2 schrieb. Gelesen wird dafür nichts.</summary>
+    Reference,
+}
+
 /// <summary>Liest XML ohne DTD, ohne fremde Verweise und mit begrenzter Tiefe, ohne einen Baum aufzubauen.</summary>
 internal static class XmlCheck
 {
@@ -25,13 +38,14 @@ internal static class XmlCheck
     /// <param name="content">Text.</param>
     /// <param name="ct">Abbruch.</param>
     /// <param name="visit">Empfänger.</param>
-    /// <param name="xhtml">Der bei XHTML übliche Verweis auf die Dokumentart ist erlaubt. Gelesen wird dafür nur die mitgelieferte Liste der Zeichennamen.</param>
+    /// <param name="types">Erlaubte Angabe zur Dokumentart.</param>
     /// <exception cref="XmlRejectedException">DTD, nicht wohlgeformt oder zu tief.</exception>
-    public static void Read(Stream content, CancellationToken ct, Action<XmlReader>? visit, bool xhtml = false)
+    public static void Read(Stream content, CancellationToken ct, Action<XmlReader>? visit, DocumentTypes types = DocumentTypes.None)
     {
         using var reader = XmlReader.Create(content, new XmlReaderSettings
         {
-            DtdProcessing = xhtml ? DtdProcessing.Parse : DtdProcessing.Prohibit, XmlResolver = xhtml ? new KnownTypes() : null, MaxCharactersFromEntities = xhtml ? 10_000_000 : 1024, CloseInput = false,
+            DtdProcessing = types == DocumentTypes.None ? DtdProcessing.Prohibit : DtdProcessing.Parse, XmlResolver = types switch { DocumentTypes.Xhtml => new KnownTypes(), DocumentTypes.Reference => new NoTypes(), _ => null },
+            MaxCharactersFromEntities = types == DocumentTypes.Xhtml ? 10_000_000 : 1024, CloseInput = false,
         });
         var elements = false;
         try
@@ -55,12 +69,12 @@ internal static class XmlCheck
     }
 
     /// <summary>Wie <see cref="Read"/>, meldet den Fehler aber selbst; <c>false</c> dann.</summary>
-    public static bool Report(FileContent content, string path, FindingList findings, CancellationToken ct, Action<XmlReader>? visit, bool xhtml = false)
+    public static bool Report(FileContent content, string path, FindingList findings, CancellationToken ct, Action<XmlReader>? visit, DocumentTypes types = DocumentTypes.None)
     {
         try
         {
             using var stream = content.OpenStream();
-            Read(stream, ct, visit, xhtml);
+            Read(stream, ct, visit, types);
             return true;
         }
         catch (XmlRejectedException ex)
@@ -93,6 +107,14 @@ internal static class XmlCheck
         }
 
         public override object? GetEntity(Uri absoluteUri, string? role, Type? ofObjectToReturn) => _known.GetEntity(absoluteUri, role, ofObjectToReturn);
+    }
+
+    /// <summary>Jede Dokumentart ist leer.</summary>
+    private sealed class NoTypes : XmlResolver
+    {
+        public override Uri ResolveUri(Uri? baseUri, string? relativeUri) => new("urn:none");
+
+        public override object? GetEntity(Uri absoluteUri, string? role, Type? ofObjectToReturn) => Stream.Null;
     }
 
     private static int Line(XmlReader reader) => reader is IXmlLineInfo info ? info.LineNumber : 0;

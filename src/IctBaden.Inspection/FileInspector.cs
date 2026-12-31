@@ -70,7 +70,7 @@ public sealed class FileInspector(string? tempFolder = null, Func<ITempSpace>? s
         catch (Exception ex)
         {
             // Jeder Fehler eines Zerlegers heißt: nicht geprüft
-            var id = ex switch { OutOfMemoryException => FindingIds.InspectionMemory, SourceFailedException => FindingIds.InspectionReadFailed, SpaceRefusedException => FindingIds.InspectionSpace, _ => FindingIds.InspectionFailed };
+            var id = ex switch { OutOfMemoryException => FindingIds.InspectionMemory, SourceFailedException => FindingIds.InspectionReadFailed, SpaceRefusedException { ForGood: true } => FindingIds.InspectionTooLarge, SpaceRefusedException => FindingIds.InspectionSpace, _ => FindingIds.InspectionFailed };
             examination.Findings.Add(id, Verdict.Unchecked, "");
         }
         return Report(type, examination.Findings.Build(), complete);

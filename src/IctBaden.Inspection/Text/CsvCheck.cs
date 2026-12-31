@@ -182,18 +182,25 @@ internal sealed class CsvCheck(FindingList findings, string path, Verdict active
     {
         private const string Numeric = "0123456789.,eE+-% /()°'";
 
+        /// <summary>Dahinter kann in einer Formel ein Programmname beginnen.</summary>
+        private const string Operators = "=+-*/&^(<>@%!";
+
         private char _sign;
         private int _length;
         private bool _value = true;
-        private bool _word;
-        private bool _topic;
-        private bool _itemNext;
-        private bool _bar;
-        private bool _command;
         private bool _remark;
+        private bool _bar;
+        private Part _part;
+        private char _before;
+        private int _brackets;
+        private bool _callable;
+        private bool _letter;
+        private bool _quoted;
+        private bool _spaced;
+        private bool _inner;
 
         /// <summary><c>programm|thema!eintrag</c>: startet ein Programm.</summary>
-        public bool IsCommand => _command;
+        public bool IsCommand { get; private set; }
 
         /// <summary>Beginnt wie eine Formel. „-3,5“, „+49 721 123“, „-“ und „--“ sind Werte.</summary>
         public bool IsFormula => _length > 1 && _sign is '=' or '+' or '-' or '@' && !(_sign is '+' or '-' && _value) && !_remark;
@@ -202,9 +209,10 @@ internal sealed class CsvCheck(FindingList findings, string path, Verdict active
 
         public void Clear()
         {
-            (_sign, _length) = ('\0', 0);
-            _value = true;
-            _word = _topic = _itemNext = _bar = _command = _remark = false;
+            (_sign, _length, _value) = ('\0', 0, true);
+            _remark = _bar = IsCommand = false;
+            Restart('\0');
+            _brackets = 0;
         }
 
         public void Add(char c)
@@ -215,28 +223,94 @@ internal sealed class CsvCheck(FindingList findings, string path, Verdict active
                 // Tabellenprogramme mit ostasiatischer Eingabe lesen auch die breiten Zeichen
                 _sign = c switch { '＝' => '=', '＋' => '+', '－' => '-', '＠' => '@', _ => c };
                 _length = 1;
+                Restart(_sign);
                 return;
             }
             if (_length < int.MaxValue) _length++;
-            if (_sign is not ('=' or '+' or '-' or '@') || _command) return;
+            if (_sign is not ('=' or '+' or '-' or '@') || IsCommand) return;
             if (_length == 2) _remark = _sign == '-' && c is ' ' or '-';
             _value &= Numeric.Contains(c);
-            // Nach „=“ und „@“ genügt die Form, nach einem Vorzeichen muss es wirklich wie ein Aufruf aussehen: „- a | b!“ ist ein Satz
-            var strict = _sign is '+' or '-';
-            if (_itemNext && (char.IsLetterOrDigit(c) || c is '\'' or '"' or '_' or '$')) _command = true;
-            _itemNext = false;
-            if (c == '|')
+            // Nach „=“ genügt die Form. Nach anderen Zeichen steht oft gewöhnlicher Text; dort muss es wirklich ein Aufruf sein
+            if (_sign == '=')
             {
-                _bar |= _word || !strict;
-                _topic = false;
+                if (c == '|') _bar = true;
+                else if (c == '!' && _bar) IsCommand = true;
             }
-            else if (c == '!' && _bar)
-            {
-                if (!strict) _command = true;
-                else _itemNext = _topic;
-            }
-            else _topic = true;
-            _word = char.IsLetterOrDigit(c) || c is '_' or '.' or '\'' or '"' or '\\' || _word && c == ' ' && !strict;
+            else Follow(c);
         }
+
+        private void Restart(char before) => (_part, _before, _callable, _letter, _quoted, _spaced, _inner) = (Part.Start, before, false, false, false, false, false);
+
+        /// <summary>
+        /// Folgt der Schreibweise von DDE: Name, „|“, Thema, „!“, Eintrag. Der Name steht am Anfang oder hinter einem Rechenzeichen, und das Thema steht in Hochkommas oder enthält keine
+        /// Satz- und Trennzeichen. „-12.5,Pumpe|Motor,Achtung!Stopp“ ist deshalb keiner, in welcher Lesart auch immer.
+        /// </summary>
+        private void Follow(char c)
+        {
+            switch (_part)
+            {
+                case Part.Start or Part.Name or Part.AfterName:
+                    if (char.IsWhiteSpace(c))
+                    {
+                        if (_part == Part.Name) _part = Part.AfterName;
+                    }
+                    else if (c == '|' && _callable && _letter) (_part, _spaced, _quoted, _inner) = (Part.BeforeTopic, _part == Part.AfterName, false, false);
+                    else if (char.IsLetterOrDigit(c) || c is '_' or '.' or '\'' or '"' or '\\' or ':' or '~' or '$')
+                    {
+                        // „Grad Pumpe“: Vor dem zweiten Wort steht kein Rechenzeichen
+                        if (_part != Part.Name) (_callable, _letter) = (_part == Part.Start && (Operators.Contains(_before) || _before is ',' or ';' && _brackets > 0), false);
+                        _letter |= char.IsLetter(c);
+                        // Ein Name in Hochkommas darf Leerzeichen enthalten
+                        _part = c == '\'' && _part != Part.Name ? Part.QuotedName : Part.Name;
+                    }
+                    else
+                    {
+                        if (c == '(') _brackets++;
+                        else if (c == ')' && _brackets > 0) _brackets--;
+                        Restart(c);
+                    }
+                    break;
+                case Part.QuotedName:
+                    if (c == '\'') _part = Part.Name;
+                    else _letter |= char.IsLetter(c);
+                    break;
+                case Part.BeforeTopic:
+                    if (char.IsWhiteSpace(c)) _spaced = true;
+                    else if (c == '\'') (_part, _quoted) = (Part.Quoted, true);
+                    else if (IsTopic(c)) _part = Part.Topic;
+                    else Restart(c);
+                    break;
+                case Part.Quoted:
+                    if (c == '\'') _part = Part.AfterTopic;
+                    break;
+                case Part.Topic:
+                    if (c == '!') _part = Part.Item;
+                    else if (c == '\t' || !char.IsWhiteSpace(c) && !IsTopic(c)) Restart(c);
+                    else if (char.IsWhiteSpace(c)) _part = Part.TopicGap;
+                    break;
+                // Ein Leerzeichen im Thema oder nur dahinter?
+                case Part.TopicGap:
+                    if (c == '!') (_part, _spaced) = (Part.Item, true);
+                    else if (IsTopic(c)) (_part, _inner) = (Part.Topic, true);
+                    else if (c == '\t' || !char.IsWhiteSpace(c)) Restart(c);
+                    break;
+                case Part.AfterTopic:
+                    if (c == '!') _part = Part.Item;
+                    // Zwei Hochkommas hintereinander sind eines im Text
+                    else if (c == '\'') _part = Part.Quoted;
+                    else if (!char.IsWhiteSpace(c)) Restart(c);
+                    break;
+                case Part.Item:
+                    if (char.IsWhiteSpace(c)) _spaced = true;
+                    // „- Pumpe | Ventil! Bitte prüfen“ ist ein Satz
+                    else if ((char.IsLetterOrDigit(c) || c is '\'' or '"' or '_' or '$') && (_quoted || !_spaced || !_inner && !_remark)) IsCommand = true;
+                    else Restart(c);
+                    break;
+            }
+        }
+
+        private static bool IsTopic(char c) => char.IsLetterOrDigit(c) || c is '_' or '.' or '\\' or '/' or ':' or '-' or '$' or '~' or '%' or '"' or '[' or ']' or '#';
+
+        private enum Part { Start, Name, QuotedName, AfterName, BeforeTopic, Topic, TopicGap, Quoted, AfterTopic, Item }
     }
 }

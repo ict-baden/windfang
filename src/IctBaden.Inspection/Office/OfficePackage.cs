@@ -14,6 +14,7 @@ namespace IctBaden.Inspection.Office;
 internal sealed class OfficePackage
 {
     private const string ContentTypes = "[Content_Types].xml";
+    private const string Manifest = "META-INF/manifest.xml";
     private const int LongestTypeList = 16 << 20;
 
     /// <summary>Haupttypen, wie sie in <c>[Content_Types].xml</c> stehen.</summary>
@@ -33,6 +34,7 @@ internal sealed class OfficePackage
     private readonly FindingList _findings;
     private readonly ContentTypeList _types;
     private readonly bool _openDocument;
+    private bool _ambiguous;
     private bool? _encrypted;
 
     private OfficePackage(ZipFile zip, string type, ContentTypeList types, bool openDocument)
@@ -49,23 +51,12 @@ internal sealed class OfficePackage
     public string Type { get; }
 
     /// <summary>Typ laut Endung, wenn sie zu einem Dokument dieser Art gehört.</summary>
-    public static string? TypeByExtension(FileTypeInfo? claimed) => claimed?.Id is "docx" or "docm" or "xlsx" or "xlsm" or "xlsb" or "pptx" or "pptm" or "vsdx" or "vsdm" or "odt" or "ods" or "odp" ? claimed.Id : null;
+    public static string? TypeByExtension(FileTypeInfo? claimed) => claimed?.Id is "docx" or "docm" or "xlsx" or "xlsm" or "xlsb" or "pptx" or "pptm" or "vsdx" or "vsdm" or "odt" or "ods" or "odp" or "odg" or "odf" ? claimed.Id : null;
 
     /// <summary>Erkennt das Dokument an seinen Angaben; <c>null</c> für ein gewöhnliches ZIP.</summary>
     public static OfficePackage? Classify(ZipFile zip)
     {
-        if (zip.Find("mimetype") is { Method: 0, Encrypted: false, Length: < 200 } mime)
-        {
-            var kind = Encoding.ASCII.GetString(zip.File.Content.Take(mime.DataOffset, (int)mime.Length)).Trim();
-            var type = kind switch
-            {
-                _ when kind.StartsWith("application/vnd.oasis.opendocument.text", StringComparison.Ordinal) => "odt",
-                _ when kind.StartsWith("application/vnd.oasis.opendocument.spreadsheet", StringComparison.Ordinal) => "ods",
-                _ when kind.StartsWith("application/vnd.oasis.opendocument.presentation", StringComparison.Ordinal) => "odp",
-                _ => null,
-            };
-            if (type is not null) return new OfficePackage(zip, type, new ContentTypeList(), true);
-        }
+        if (OpenDocumentType(zip, out var open) is { } kind) return new OfficePackage(zip, kind, new ContentTypeList(), true) { _ambiguous = open };
 
         if (zip.Find(ContentTypes) is not { Length: < LongestTypeList } list) return null;
         using var content = zip.Open(list, zip.File.Path, report: false);
@@ -93,6 +84,62 @@ internal sealed class OfficePackage
         return main is null ? null : new OfficePackage(zip, main, types, false);
     }
 
+    /// <summary>
+    /// OpenDocument nennt seine Art an zwei Stellen: in <c>mimetype</c> und im Manifest. Eine genügt; widersprechen sie sich oder ist es zugleich ein Dokument von Office, hat die Datei zwei Lesarten.
+    /// </summary>
+    private static string? OpenDocumentType(ZipFile zip, out bool ambiguous)
+    {
+        var first = zip.Find("mimetype") is { Length: < 200 } entry ? KindOf(Text(zip, entry)) : null;
+        var second = default(string);
+        ReadPart(zip, Manifest, reader =>
+        {
+            if (reader.NodeType != XmlNodeType.Element || reader.LocalName != "file-entry") return;
+            string? path = null, type = null;
+            for (var more = reader.MoveToFirstAttribute(); more; more = reader.MoveToNextAttribute())
+            {
+                if (reader.LocalName == "full-path") path = reader.Value;
+                else if (reader.LocalName == "media-type") type = reader.Value;
+            }
+            reader.MoveToElement();
+            if (path == "/" && type is not null) second ??= KindOf(type);
+        });
+        ambiguous = first is not null && second is not null && first != second || (first ?? second) is not null && zip.Find(ContentTypes) is not null;
+        return first ?? second;
+    }
+
+    /// <summary>Kennung zu einem Medientyp; Vorlagen und Sammeldokumente gehören zu ihrer Art. Was hier niemand kennt, bleibt trotzdem OpenDocument und wird auf Makros geprüft.</summary>
+    private static string? KindOf(string type)
+    {
+        const string open = "application/vnd.oasis.opendocument.", old = "application/vnd.sun.xml.";
+        type = type.Trim();
+        if (type.StartsWith(old, StringComparison.OrdinalIgnoreCase)) return "odf";
+        if (!type.StartsWith(open, StringComparison.OrdinalIgnoreCase)) return null;
+        return type[open.Length..].ToLowerInvariant().Split('-', ';')[0].Trim() switch { "text" => "odt", "spreadsheet" => "ods", "presentation" => "odp", "graphics" => "odg", _ => "odf" };
+    }
+
+    private static string Text(ZipFile zip, ZipEntry entry)
+    {
+        using var content = zip.Open(entry, zip.File.Path, report: false);
+        return content is null ? "" : Encoding.ASCII.GetString(content.Take(0, 200));
+    }
+
+    /// <summary>Liest einen XML-Teil vorab. Was daran nicht stimmt, meldet der Durchgang durch alle Teile.</summary>
+    private static void ReadPart(ZipFile zip, string name, Action<XmlReader> visit)
+    {
+        if (zip.Find(name) is not { } entry) return;
+        using var content = zip.Open(entry, zip.File.Path, report: false);
+        if (content is null) return;
+        try
+        {
+            using var stream = content.OpenStream();
+            XmlCheck.Read(stream, zip.File.Examination.Cancelled, visit, DocumentTypes.Reference);
+        }
+        catch (XmlRejectedException)
+        {
+            // gemeldet wird es später
+        }
+    }
+
     private static string? MainType(string type)
     {
         if (type.Equals("application/vnd.ms-excel.sheet.binary.macroEnabled.main", StringComparison.OrdinalIgnoreCase)) return "xlsb";
@@ -108,6 +155,7 @@ internal sealed class OfficePackage
         var around = new Surroundings(_file.Path, 0, null);
         var names = new ArchiveNames(_findings, around);
         var parts = new OfficeParts(_file, _openDocument, Type == "xlsb", IsEncrypted);
+        if (_ambiguous) _findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, _file.Path);
         if (_types.Ambiguous) _findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, around.Of(ContentTypes));
         var relations = Relations();
         foreach (var entry in _zip.Entries)
@@ -170,22 +218,7 @@ internal sealed class OfficePackage
     {
         if (_encrypted is { } known) return known;
         var found = false;
-        if (_zip.Find("META-INF/manifest.xml") is { } entry)
-        {
-            using var content = _zip.Open(entry, _file.Path, report: false);
-            try
-            {
-                if (content is not null)
-                {
-                    using var stream = content.OpenStream();
-                    XmlCheck.Read(stream, _file.Examination.Cancelled, reader => found |= reader is { NodeType: XmlNodeType.Element, LocalName: "encryption-data" });
-                }
-            }
-            catch (XmlRejectedException)
-            {
-                found = false;
-            }
-        }
+        ReadPart(_zip, Manifest, reader => found |= reader is { NodeType: XmlNodeType.Element, LocalName: "encryption-data" });
         _encrypted = found;
         return found;
     }

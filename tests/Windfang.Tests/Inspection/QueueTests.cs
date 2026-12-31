@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Windfang.Core;
 using Windfang.Core.Data;
 using Windfang.Core.Inspection;
+using Windfang.Core.Operations;
 using Windfang.Core.Security;
 using Windfang.Core.Shipments;
 using Windfang.Core.Vault;
@@ -71,38 +72,169 @@ public sealed class QueueTests
         Assert.DoesNotContain(await s.RunsAsync(space), r => r.State == InspectionState.Done);
     }
 
+    private const long Mega = 1L << 20;
+
+    /// <summary>Server mit vorgespieltem Platz. Was in <paramref name="apart"/> steht, liegt auf einem eigenen Laufwerk.</summary>
+    private static Task<WindfangFixture> StartAsync(Func<long> free, Func<string, bool>? apart = null, Func<long>? own = null) => WindfangFixture.StartAsync(services: s =>
+    {
+        s.AddSingleton(new VaultLimits { Reserve = 100 * Mega, FreeBytes = () => free() });
+        if (apart is not null) s.AddSingleton(p => new InspectionVolume(p.GetRequiredService<DataFolder>(), p.GetRequiredService<WindfangOptions>()) { AreSame = (_, other) => !apart(other), Free = _ => (own ?? free)() });
+    });
+
+    private static bool IsVault(string path) => Path.GetFileName(path) == "tresor";
+
+    private static Task<VaultBlob> AnnounceAsync(WindfangFixture server, string person, long size) => server.Db.WriteAsync(tx => server.Get<IVault>().BeginAsync(tx, new PrincipalRef(person, person, ActorKind.User), size));
+
     [Fact]
     public async Task Unpacking_leaves_room_for_uploads_and_the_reserve()
     {
-        const long mega = 1L << 20;
-        var free = 1000 * mega;
-        await using var server = await WindfangFixture.StartAsync(services: s => s.AddSingleton(new VaultLimits { Reserve = 100 * mega, FreeBytes = () => free }));
-        var (space, vault) = (server.Get<InspectionSpace>(), server.Get<IVault>());
-        Task<VaultBlob> Announce(string person, long size) => server.Db.WriteAsync(tx => vault.BeginAsync(tx, new PrincipalRef(person, person, ActorKind.User), size));
-        await Announce("u1", 500 * mega);
+        var free = 1000 * Mega;
+        await using var server = await StartAsync(() => free);
+        var space = server.Get<InspectionSpace>();
+        await AnnounceAsync(server, "u1", 500 * Mega);
 
         using var first = space.Begin();
-        Assert.True(await first.TakeAsync(300 * mega, default)); // 1000 frei, 500 angekündigt, 100 Reserve
-        using (var second = space.Begin()) Assert.False(await second.TakeAsync(101 * mega, default));
+        Assert.Equal(SpaceAnswer.Granted, await first.TakeAsync(300 * Mega, default)); // 1000 frei, 500 angekündigt, 100 Reserve
+        using (var second = space.Begin()) Assert.Equal(SpaceAnswer.Busy, await second.TakeAsync(101 * Mega, default));
         // Zugesagt, aber noch nicht geschrieben: Auch ein Upload sieht das
-        await Announce("u2", 200 * mega).Throws(VaultErrors.DiskFull);
-        Assert.Equal(300 * mega, space.Used);
+        await AnnounceAsync(server, "u2", 200 * Mega).Throws(VaultErrors.DiskFull);
+        Assert.Equal(300 * Mega, space.Used);
 
         // Bei der nächsten Bitte liegt das erste Stück auf der Platte
-        free -= 300 * mega;
-        Assert.True(await first.TakeAsync(100 * mega, default));
-        free -= 100 * mega;
-        Assert.False(await first.TakeAsync(1, default));
-        first.Return(400 * mega);
-        free += 400 * mega;
+        free -= 300 * Mega;
+        Assert.Equal(SpaceAnswer.Granted, await first.TakeAsync(100 * Mega, default));
+        free -= 100 * Mega;
+        Assert.Equal(SpaceAnswer.Busy, await first.TakeAsync(1, default));
+        first.Return(400 * Mega);
+        free += 400 * Mega;
         Assert.Equal((0L, 0L), (space.Used, server.Get<PromisedSpace>().Bytes));
-        using (var third = space.Begin()) Assert.True(await third.TakeAsync(400 * mega, default));
+        using (var third = space.Begin()) Assert.Equal(SpaceAnswer.Granted, await third.TakeAsync(400 * Mega, default));
         Assert.Equal((0L, 0L), (space.Used, server.Get<PromisedSpace>().Bytes));
+    }
 
-        // Alle zusammen haben eine Grenze, auch wenn noch viel frei ist
-        free = 1L << 50;
-        using var greedy = space.Begin();
-        Assert.True(await greedy.TakeAsync(space.Largest, default));
-        using (var late = space.Begin()) Assert.False(await late.TakeAsync(1, default));
+    [Fact]
+    public async Task All_checks_together_get_half_of_a_large_disk()
+    {
+        var free = 100 * Mega + (40L << 30);
+        await using var server = await StartAsync(() => free);
+        var space = server.Get<InspectionSpace>();
+        // Eine einzelne Datei darf mehr brauchen als die 8 GB, die es immer gibt
+        using var large = space.Begin();
+        Assert.Equal(SpaceAnswer.Granted, await large.TakeAsync(9L << 30, default));
+        free -= 9L << 30;
+        Assert.Equal(SpaceAnswer.Granted, await large.TakeAsync(11L << 30, default));
+        // Die nächste muss warten, bis die große fertig ist
+        using (var other = space.Begin()) Assert.Equal(SpaceAnswer.Busy, await other.TakeAsync(Mega, default));
+        free -= 11L << 30;
+        Assert.Equal(SpaceAnswer.TooLarge, await large.TakeAsync(Mega, default));
+
+        free = 9L << 30;
+        large.Return(20L << 30);
+        using var small = space.Begin();
+        Assert.Equal(SpaceAnswer.Granted, await small.TakeAsync(space.Least, default));
+        free -= space.Least;
+        Assert.Equal(SpaceAnswer.TooLarge, await small.TakeAsync(1, default));
+    }
+
+    [Fact]
+    public async Task Another_folder_on_the_same_disk_does_not_bypass_the_reserve()
+    {
+        await using var server = await StartAsync(() => 0);
+        // Ein Nachbarordner des Datenordners: anderer Pfad, dasselbe Laufwerk
+        var neighbour = Path.Combine(Path.GetDirectoryName(server.Get<DataFolder>().Root)!, "nebenan");
+        var volume = new InspectionVolume(server.Get<DataFolder>(), server.Get<WindfangOptions>() with { InspectionFolder = neighbour });
+        Assert.True(volume.IsWithVault);
+        Assert.True(volume.IsWithData);
+        var space = new InspectionSpace(server.Get<IVault>(), server.Get<VaultLimits>(), new PromisedSpace(), volume);
+        using var share = space.Begin();
+        Assert.Equal(SpaceAnswer.Busy, await share.TakeAsync(Mega, default));
+        // Was sich nicht feststellen lässt, gilt als geteilt
+        Assert.True(new InspectionVolume(server.Get<DataFolder>(), server.Get<WindfangOptions>()) { AreSame = (_, _) => null }.IsWithVault);
+    }
+
+    [Fact]
+    public async Task Uploads_into_a_vault_elsewhere_do_not_take_room_from_the_check()
+    {
+        var (vault, data) = (1000L << 30, 1000 * Mega);
+        await using var server = await StartAsync(() => vault, IsVault, () => data);
+        var space = server.Get<InspectionSpace>();
+        await AnnounceAsync(server, "u1", 100L << 30);
+        using var share = space.Begin();
+        Assert.Equal(SpaceAnswer.Granted, await share.TakeAsync(900 * Mega, default));
+        data -= 900 * Mega;
+        // Die Reserve bleibt, denn die Datenbank liegt daneben
+        Assert.Equal(SpaceAnswer.Busy, await share.TakeAsync(Mega, default));
+        // Umgekehrt nimmt die Prüfung dem Tresor nichts weg
+        vault = 200 * Mega;
+        await AnnounceAsync(server, "u2", 10 * Mega).Throws(VaultErrors.DiskFull); // wegen der Ankündigung von u1
+        vault = (100L << 30) + 200 * Mega;
+        await AnnounceAsync(server, "u2", 70 * Mega);
+    }
+
+    [Fact]
+    public async Task A_disk_of_its_own_is_used_up_to_the_end()
+    {
+        var free = 1000 * Mega;
+        await using var server = await StartAsync(() => 0, _ => true, () => free);
+        var space = server.Get<InspectionSpace>();
+        using var first = space.Begin();
+        using var second = space.Begin();
+        Assert.Equal(SpaceAnswer.Granted, await first.TakeAsync(500 * Mega, default));
+        Assert.Equal(SpaceAnswer.Granted, await second.TakeAsync(400 * Mega, default));
+        free -= 500 * Mega;
+        Assert.Equal(SpaceAnswer.Busy, await first.TakeAsync(100 * Mega, default));
+        second.Dispose();
+        Assert.Equal(SpaceAnswer.Granted, await first.TakeAsync(400 * Mega, default));
+        free -= 400 * Mega;
+        // Jetzt ist niemand mehr da, auf den sich zu warten lohnte
+        Assert.Equal(SpaceAnswer.TooLarge, await first.TakeAsync(100 * Mega, default));
+    }
+
+    [DbTheory]
+    public async Task A_file_that_never_fits_is_not_tried_again(DatabaseKind kind)
+    {
+        var inspector = new FakeInspector { Findings = _ => [new Finding(FindingIds.InspectionTooLarge, Verdict.Unchecked, "", new Dictionary<string, string>())] };
+        await using var s = await InspectionServer.StartQueueAsync(kind, inspector, InspectionServer.Quick);
+        var id = await s.SubmitAsync("abbild.zip", "x");
+        await InspectionServer.WaitAsync(() => Task.FromResult(s.Shipment(id) is { State: ShipmentState.Held, StateReason.Hold: HoldKind.Content }), () => "Die Datei wird wiederholt.");
+        Assert.Equal([InspectionState.Done], (await s.RunsAsync(id)).Select(r => r.State));
+    }
+
+    // ---------- Laufwerke ----------
+
+    private static readonly string[] Mounts =
+    [
+        "46 1 0:38 /root / rw,relatime shared:1 - btrfs /dev/nvme0n1p3 rw,subvol=/root",
+        "65 46 0:52 /home /home rw,relatime shared:163 - btrfs /dev/nvme0n1p3 rw,subvol=/home",
+        "66 46 0:53 / /tmp rw,nosuid shared:123 - tmpfs tmpfs rw",
+        "67 46 0:54 / /run rw,nosuid shared:124 - tmpfs tmpfs rw",
+        "68 46 8:17 / /srv/große\\040Platte rw - ext4 /dev/sdb1 rw",
+        "69 46 0:60 / /tank/a rw - zfs tank/a rw",
+        "70 46 0:61 / /tank/b rw - zfs tank/b rw",
+        "71 46 0:62 / /andere rw - zfs pool2/a rw",
+        "72 46 8:33 / /doppelt rw - ext4 /dev/sdc1 rw",
+        "73 72 8:17 /x /doppelt rw - ext4 /dev/sdb1 rw",
+    ];
+
+    [Theory]
+    [InlineData("/var/lib/a", "/var/tmp", true)]
+    // Zwei Teile eines Btrfs: eigene Gerätenummern, derselbe Platz
+    [InlineData("/var/lib/a", "/home/b", true)]
+    [InlineData("/var/lib/a", "/tmp/b", false)]
+    [InlineData("/tmp/a", "/run/b", false)]
+    [InlineData("/tmp/a", "/tmpx/b", false)]
+    [InlineData("/srv/große Platte/a", "/srv/a", false)]
+    [InlineData("/srv/große Platte/a", "/srv/große Platte", true)]
+    [InlineData("/srv/große Platte/a", "/doppelt/a", true)]
+    [InlineData("/tank/a/x", "/tank/b", true)]
+    [InlineData("/tank/a/x", "/andere", false)]
+    public void Folders_on_the_same_disk(string first, string second, bool same) => Assert.Equal(same, Volumes.AreSame(Mounts, first, second));
+
+    [Fact]
+    public void Unknown_disks()
+    {
+        Assert.Null(Volumes.AreSame([], "/a", "/b"));
+        using var folder = new TempFolder();
+        Assert.True(Volumes.AreSame(folder.Path, Path.Combine(folder.Path, "gibt", "es", "nicht")));
     }
 }

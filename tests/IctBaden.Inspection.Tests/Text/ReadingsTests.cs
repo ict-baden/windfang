@@ -39,6 +39,9 @@ public sealed class ReadingsTests
     [InlineData("<html><meta charset=\"iso-2022-jp\"><p title=\"\">", FindingIds.MarkupUnclear, Verdict.Unchecked)]
     [InlineData("<html><title>a\u001B(J</title>", FindingIds.MarkupUnclear, Verdict.Unchecked)]
     [InlineData("<html><style>a{}<img onerror=x()>", FindingIds.MarkupActive, Verdict.Blocked)]
+    [InlineData("<html><textarea><b title=\"</textarea><p title='\" onclick=x() '>a</p>", FindingIds.MarkupUnclear, Verdict.Blocked)]
+    [InlineData("<html><textarea><b title=\"</textarea>nur Text", FindingIds.MarkupUnclear, Verdict.Unchecked)]
+    [InlineData("<html><title><!--</title><title><!--</title><title><!--</title>--><b>a</b>", FindingIds.MarkupUnclear, Verdict.Blocked)]
     public async Task PagesWithTwoReadings(string page, string id, Verdict verdict) => (await Inspect.File("a.html", page)).Has(id, verdict);
 
     [Theory]
@@ -47,6 +50,8 @@ public sealed class ReadingsTests
     [InlineData("<html><!--[if gte mso 9]><xml><w:WordDocument/></xml><![endif]--><p class=MsoNormal><o:p>&nbsp;</o:p></p><![if !supportLists]>1<![endif]></html>")]
     [InlineData("<html><meta http-equiv=\"Content-Type\" content=\"text/html; charset=windows-1252\"><a href=\"https://example.org/?a=1&amp;b=2\">x</a></html>")]
     [InlineData("<html><style><b>vergessen</b> a{}</style><svg><title>Bild</title><path d=\"M0 0\"/></svg></html>")]
+    [InlineData("<html><textarea>if a<b then</textarea><p class=\"online\">a</p></html>")]
+    [InlineData("<html><style>/* <b */ p{}</style><style>/* a <!-- b */ p{} /* --> */</style></html>")]
     public async Task HarmlessHtml(string page) => (await Inspect.File("a.html", page)).IsClean("html");
 
     [Theory]
@@ -78,6 +83,13 @@ public sealed class ReadingsTests
     [InlineData("sep=x\naxb\n1;=cmd|'/c calc'!A0xb\n")]
     [InlineData("a;b\n@SUM(1+1)*cmd|'/c calc'!A0;2\n")]
     [InlineData("a;b\n＝cmd|'/c calc'!A0;2\n")]
+    [InlineData("a;b\n+cmd |'/c calc'!A0;2\n")]
+    [InlineData("a;b\n+cmd|'/c calc'! A0;2\n")]
+    [InlineData("a;b\n-1-cmd|calc!A0;2\n")]
+    [InlineData("a;b\n+cmd| calc !A0;2\n")]
+    [InlineData("a;b\n@A1&'C:\\a b\\cmd|x.exe'&cmd|'it''s'!A0;2\n")]
+    [InlineData("a,b\n\"-1,5+cmd|'/c calc'!A0\",2\n")]
+    [InlineData("a,b\n-1,5+cmd|'/c calc'!A0\n")]
     public async Task CommandsInTables(string table)
     {
         (await Inspect.File("a.csv", table)).Has(FindingIds.CsvCommand, Verdict.Blocked);
@@ -90,6 +102,12 @@ public sealed class ReadingsTests
     [InlineData("Nr|Text\n1|-abc\n-3|Achtung!\n")]
     [InlineData("a;b\nHallo, Welt;a|b!c\n")]
     [InlineData("a,b\n\"x; y\",1\n")]
+    [InlineData("a,b,c\n-12.5,Pumpe|Motor,Achtung!Stopp\n")]
+    [InlineData("a,b,c\n-12.5,Pumpe|Motor!Stopp,x\n")]
+    [InlineData("a\tb\tc\n-3\tK1|K2\tStörung!A7\n")]
+    [InlineData("a,b,c\n+49 721 123,Lager|Versand,Bitte!Anrufen\n")]
+    [InlineData("a,b,c\n@meier,A|B,Hallo! Alles gut\n")]
+    [InlineData("a;b\n- Pumpe | Ventil! Bitte prüfen;1\n-5 Grad Pumpe|Ventil!x;2\n+49 721|Zentrale!7;3\n")]
     public async Task OrdinaryTables(string table)
     {
         var report = await Inspect.File("a.csv", table);
