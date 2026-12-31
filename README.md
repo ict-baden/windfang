@@ -45,7 +45,7 @@
 A *Windfang* is the small room between two front doors. You come in through one, it closes, then the other opens. That is the whole idea: **two doors, never both open.**
 
 <p align="center">
-  <a href="docs/assets/windfang-demo-en.mp4"><img src="docs/assets/demo-preview.webp" alt="Short preview of the demo video: a recipe travels from the office through both doors into the plant" width="800"></a><br>
+  <a href="docs/assets/windfang-demo-en.mp4"><img src="docs/assets/demo-preview.webp" alt="Short preview of the demo video: a recipe is handed in, checked, approved and picked up in the real user interface" width="800"></a><br>
   <sub><a href="docs/assets/windfang-demo-en.mp4"><b>Watch the demo video</b></a> &nbsp;·&nbsp; <a href="docs/assets/windfang-demo-de.mp4">German version</a></sub>
 </p>
 
