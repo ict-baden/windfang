@@ -30,7 +30,7 @@ refuse() { local text=$1; shift; if "$@" >/dev/null 2>&1; then fail "$text"; fi;
 
 ready() {
     for _ in $(seq 60); do
-        if run curl -kfsS "${1:-http://127.0.0.1:9340}/health/ready" >/dev/null 2>&1; then return; fi
+        if run curl -kfsS http://127.0.0.1:9340/health/ready >/dev/null 2>&1; then return; fi
         sleep 1
     done
     fail "Der Server wird nicht bereit (${1:-http://127.0.0.1:9340})."
@@ -49,6 +49,7 @@ side() { # side <port> <seite>: antwortet verschlüsselt und nennt sich selbst s
 instance() { run curl -fsS http://127.0.0.1:9340/api/v1/info; }
 
 step "Container mit systemd"
+# shellcheck disable=SC2016 # läuft erst im Container
 setup='if command -v apt-get >/dev/null; then
     apt-get update -q && apt-get install -y -q --no-install-recommends systemd systemd-sysv dbus curl ca-certificates openssl tzdata "$(apt-cache pkgnames libicu | grep -E "^libicu[0-9]+$" | sort -V | tail -n 1)"
 else
