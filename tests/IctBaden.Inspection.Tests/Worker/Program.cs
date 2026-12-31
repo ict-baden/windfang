@@ -25,13 +25,16 @@ internal static class Program
             case "outside": await Frame(output, 2, [255, 255, 255, 255, 255, 255, 255, 127, 16, 0, 0, 0]); await Task.Delay(Timeout.Infinite); return 1;
             // Behauptet „erlaubt“ trotz eines sperrenden Befundes
             case "lie":
+                await StartAsync();
                 await Frame(output, 5, """{"verdict":0,"typeId":"csv","findings":[{"id":"archive.crc","verdict":3,"path":"","values":{}}],"complete":true,"rulesVersion":"x"}"""u8.ToArray());
                 return 0;
             case "worse":
+                await StartAsync();
                 await Frame(output, 5, """{"verdict":3,"typeId":"csv","findings":[],"complete":true,"rulesVersion":"x"}"""u8.ToArray());
                 return 0;
             // Verrät im Typ, was der Prozess an Umgebung sieht
             case "environment":
+                await StartAsync();
                 var names = string.Join(",", Environment.GetEnvironmentVariables().Keys.Cast<string>().Where(k => k.StartsWith("WINDFANG", StringComparison.OrdinalIgnoreCase) || k == "TMPDIR"));
                 await Frame(output, 5, System.Text.Encoding.UTF8.GetBytes($$"""{"verdict":0,"typeId":"{{names}}","findings":[],"complete":true,"rulesVersion":"x"}"""));
                 return 0;
@@ -52,6 +55,15 @@ internal static class Program
                 return 1;
             default: return 2;
         }
+    }
+
+    /// <summary>Wartet wie der echte Hilfsprozess auf den Auftrag. Wer vorher endet, gilt zu Recht als abgestürzt.</summary>
+    private static async Task StartAsync()
+    {
+        var input = Console.OpenStandardInput();
+        var head = new byte[5];
+        await input.ReadExactlyAsync(head);
+        await input.ReadExactlyAsync(new byte[BinaryPrimitives.ReadInt32LittleEndian(head.AsSpan(1))]);
     }
 
     private static async Task Frame(Stream output, byte kind, byte[] content, int? length = null)

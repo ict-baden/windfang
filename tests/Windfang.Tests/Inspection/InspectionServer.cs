@@ -92,10 +92,11 @@ internal sealed class InspectionServer : IAsyncDisposable
     /// <summary>Wartet, bis die Sendung in diesem Zustand ist.</summary>
     public async Task<ShipmentInfo> UntilAsync(string id, ShipmentState state)
     {
-        await WaitAsync(() => Task.FromResult(Shipment(id).State == state), () => $"Erwartet {state}, ist {Shipment(id).State} ({Shipment(id).StateReason?.Key})");
+        ShipmentInfo? seen = null; // gleich danach kann die Sendung schon weiter sein, etwa bei einer Wiederholung
+        await WaitAsync(() => Task.FromResult((seen = Shipment(id)).State == state), () => $"Erwartet {state}, ist {Shipment(id).State} ({Shipment(id).StateReason?.Key})");
         // Der Nachbau der Sendungen kennt keine Transaktion: Er zeigt den Zustand schon, bevor die Datenbank das Ergebnis festgeschrieben hat.
         await WaitAsync(async () => (await RunsAsync(id)).All(r => r.State != InspectionState.Running), () => "Eine Prüfung wird nicht fertig.");
-        return Shipment(id);
+        return seen!;
     }
 
     public Task UntilReadyAsync(bool ready) => WaitAsync(async () => await ReadyAsync() == ready, () => $"Der Scanner wurde nicht {(ready ? "bereit" : "gesperrt")}.");
