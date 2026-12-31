@@ -53,6 +53,12 @@ public sealed class WholeFlowTests
         Assert.Equal("lateFinding Abholer, lateFinding Absender, lateFinding Freigeber", await MailsAsync());
         Assert.Equal(["shipment.lateFinding"], await server.Db.ReadAsync(r => r.QueryAsync<string>("SELECT type FROM operational_events WHERE severity = 'critical'")));
 
+        // Ein Fund vor der Freigabe: ein Ereignis und eine Mail, sonst löste derselbe Vorgang zwei Alarme aus
+        id = await SubmitAsync();
+        await UntilAsync(ShipmentState.Rejected);
+        Assert.Equal("rejected Absender", await MailsAsync());
+        Assert.Equal(["shipment.threat"], await server.Db.ReadAsync(r => r.QueryAsync<string>("SELECT type FROM operational_events WHERE subject_id = @id", new { id })));
+
         async Task<IAccess> PersonAsync(string role, Side side)
         {
             var user = await server.CreatePersonAsync(role, [side], await server.BuiltInRoleAsync(role));

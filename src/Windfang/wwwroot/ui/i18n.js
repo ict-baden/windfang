@@ -423,7 +423,7 @@ export const fmt = {
     while (Math.abs(v) >= 1000 && k < units.length - 1) { v /= 1024; k++; }
     return new Intl.NumberFormat(intlLocale(current), { style: 'unit', unit: units[k], unitDisplay: k ? 'short' : 'long', maximumFractionDigits: k ? 1 : 0 }).format(v);
   },
-  /** Relativ zu jetzt: „vor 5 Minuten“. */
+  /** Relativ zu jetzt: „vor 5 Minuten“. Tage zählen wie im Kalender: „gestern“ ist gestern, auch wenn es 30 Stunden her ist. */
   relative(v, now = Date.now()) {
     const d = toDate(v);
     if (!d) return '–';
@@ -433,7 +433,9 @@ export const fmt = {
     if (a < 45_000) return rtf.format(Math.round(diff / 1000), 'second');
     if (a < 2_700_000) return rtf.format(Math.round(diff / 60_000), 'minute');
     if (a < 79_200_000) return rtf.format(Math.round(diff / 3_600_000), 'hour');
-    return rtf.format(Math.round(diff / 86_400_000), 'day');
+    const today = new Date(now);
+    const days = Math.round((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / 86_400_000);
+    return days ? rtf.format(days, 'day') : rtf.format(Math.round(diff / 3_600_000), 'hour');
   },
   /** Fehlercode: 1003 → „WFG-1003“; „WFG-1003“ bleibt. */
   code(c) {

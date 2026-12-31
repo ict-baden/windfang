@@ -1,12 +1,12 @@
 {
   "event.approval.acknowledged": "{person} tomó nota de la liberación de emergencia de {number} en la ruta «{route}»",
   "event.approval.emergency": "{person} dio una liberación de emergencia para {number} en la ruta «{route}»",
-  "event.inspection.threat": "«{scanner}» ha encontrado algo en el envío {number}: {threat}",
   "event.scanner.failed": "El escáner «{scanner}» no está listo. {reason}",
   "event.scanner.recovered": "El escáner «{scanner}» vuelve a estar listo",
   "event.shipment.held": "El envío {number} en «{route}» está retenido. {reason}",
   "event.shipment.lateFinding": "Hallazgo posterior en el envío {number} en «{route}». {reason}",
   "event.shipment.rejected": "El envío {number} en «{route}» está bloqueado. {reason}",
+  "event.shipment.threat": "El envío {number} en «{route}» está bloqueado. {reason}",
   "event.task.failed": "La tarea «{task}» ha fallado",
   "event.task.recovered": "La tarea «{task}» vuelve a funcionar",
   "event.vault.corrupt": "Un archivo de la cámara está dañado o fue modificado"

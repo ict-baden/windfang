@@ -22,7 +22,7 @@ namespace Windfang.Core.Inspection;
 /// Signaturen gibt.
 /// </summary>
 internal sealed class InspectionQueue(
-    Db db, InspectionService inspections, ScannerPool pool, IFileInspector inspector, IRoutes routes, IEventLog eventLog, IEventHub events,
+    Db db, InspectionService inspections, ScannerPool pool, IFileInspector inspector, IRoutes routes, IEventHub events,
     InspectionSignal signal, Clock clock, IServiceProvider services, ILogger<InspectionQueue> log, InspectionTimes? times = null) : BackgroundService
 {
     /// <summary>So oft darf der Server bei derselben Prüfung ausfallen; danach gilt die Datei als Ursache.</summary>
@@ -357,7 +357,6 @@ internal sealed class InspectionQueue(
         if (done != 1) return; // gehört inzwischen einem anderen Knoten, sein Ergebnis zählt
         foreach (var scan in scans) await SaveAsync(tx, claimed.Run.Id, scan, now);
         if (!judgement.Technical) await Flow.SetResultAsync(tx, work.File.Id, report.TypeId, judgement.Verdict);
-        if (judgement.Threat) await ReportThreatAsync(tx, work, judgement);
         await ConcludeAsync(tx, work);
         events.PublishAfter(tx, ShipmentTopics.Shipments, new { id = work.Shipment.Id }, new EventScope { RouteId = work.Route.Id });
     }
@@ -446,11 +445,6 @@ internal sealed class InspectionQueue(
         }
         else if (shipment.State is ShipmentState.Available or ShipmentState.Collected) await Flow.MoveAsync(tx, shipment.Id, shipment.State, ShipmentState.Rejected, Actor.System(), judgement.Reason);
     }
-
-    private Task ReportThreatAsync(DbTx tx, Work work, Judgement judgement) =>
-        eventLog.AppendAsync(tx, new OperationalEvent("inspection", "inspection.threat", EventSeverity.Warning) { Args = Named(work.Shipment, judgement), Subject = new EventSubject("shipment", work.Shipment.Id, work.Shipment.Number) });
-
-    private static Dictionary<string, object?> Named(ShipmentInfo shipment, Judgement judgement) => new(judgement.Reason!.Args) { ["number"] = shipment.Number };
 
     /// <summary>Wer die Sendung gerade ansieht, sieht die Prüfung vorankommen.</summary>
     private void Announce(ShipmentInfo shipment) => events.Publish(ShipmentTopics.Shipments, new { id = shipment.Id }, new EventScope { RouteId = shipment.RouteId });
