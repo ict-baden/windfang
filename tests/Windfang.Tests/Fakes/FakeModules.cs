@@ -632,7 +632,7 @@ public sealed class FakeInspector : IFileInspector
     /// <summary>Geprüfte Namen mit den Regeln, die galten.</summary>
     public List<(string Name, InspectionPolicy Policy)> Seen { get; } = [];
 
-    public async Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, CancellationToken ct)
+    public async Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, IUnpackedReceiver? unpacked, CancellationToken ct)
     {
         lock (Seen) Seen.Add((fileName, policy));
         var buffer = new byte[64 * 1024];

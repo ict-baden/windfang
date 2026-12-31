@@ -28,6 +28,8 @@ internal sealed class CheckedScanner(ScannerEngine engine, ScannerSettings setti
 
     public long? MaxBytes => engine.MaxBytes;
 
+    public bool StartsProgram => engine.StartsProgram;
+
     public ScannerCheck? LastCheck => _check;
 
     public async Task<ScannerStatus> StatusAsync(CancellationToken ct) => Gate(await AskAsync(ct));

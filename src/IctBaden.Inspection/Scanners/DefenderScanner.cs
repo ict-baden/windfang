@@ -20,6 +20,8 @@ internal sealed partial class DefenderScanner(ScannerSettings settings, string w
         + "updated=$(if($s.AntivirusSignatureLastUpdated){$s.AntivirusSignatureLastUpdated.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')}else{''})} | ConvertTo-Json -Compress";
 
     /// <summary>Mehrere Aufrufe zugleich scheitern laut Berichten oft.</summary>
+    public override bool StartsProgram => true;
+
     public override int Parallel => 1;
 
     public override IReadOnlyList<string> Warnings => [ScannerWarnings.Experimental];

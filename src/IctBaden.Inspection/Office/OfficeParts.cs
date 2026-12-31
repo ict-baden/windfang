@@ -72,7 +72,7 @@ internal sealed class OfficeParts(ExaminedFile file, bool openDocument, bool bin
                 if (ZipDirectory.EndsLikeZip(content)) _findings.Add(FindingIds.ArchivePrefix, Verdict.Blocked, path);
                 _examination.Image(type, content, path);
                 return;
-            case "gzip" when IsPackedPicture(part) && PackedPicture(content):
+            case "gzip" when IsPackedPicture(part) && PackedPicture(content, path):
                 return;
             default:
                 Embedded(part, content, path);
@@ -187,10 +187,13 @@ internal sealed class OfficeParts(ExaminedFile file, bool openDocument, bool bin
     /// <summary>EMF und WMF liegen oft gepackt in einem Dokument.</summary>
     private static bool IsPackedPicture(OfficePart part) => part.Type is "image/x-emz" or "image/x-wmz" or "image/emz" or "image/wmz" || NameRules.Extension(part.FileName) is "emz" or "wmz";
 
-    private bool PackedPicture(FileContent content)
+    private bool PackedPicture(FileContent content, string path)
     {
         using var picture = GzipCheck.Unpack(content, _examination);
-        return picture is not null && OfficeBinary.IsMetafile(picture);
+        if (picture is null || !OfficeBinary.IsMetafile(picture)) return false;
+        _examination.CheckEntrySize(picture.Length, path);
+        _examination.HandOver(picture, "emf");
+        return true;
     }
 
     /// <summary>

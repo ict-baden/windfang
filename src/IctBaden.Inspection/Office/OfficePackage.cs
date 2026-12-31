@@ -176,6 +176,7 @@ internal sealed class OfficePackage
             var part = new OfficePart(entry.Name, key == ContentTypeList.Key(ContentTypes) ? "text/xml" : _types.Of(key), relations.GetValueOrDefault(key) ?? []);
             parts.Announced(part, path);
             parts.Check(part, content, path);
+            _file.Examination.HandOver(content, Names.NameRules.Extension(part.FileName));
         }
         if (!parts.Macros) return;
         // In .docx, .xlsx und .pptx dürfen keine Makros stecken; hier hat jemand nachgeholfen

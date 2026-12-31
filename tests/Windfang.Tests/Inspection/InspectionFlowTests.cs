@@ -48,6 +48,12 @@ public sealed class InspectionFlowTests
         Assert.Equal(("inspection.reason.threat", "werkzeug.zip", "ClamAV", "Eicar-Test-Signature"), (found.StateReason!.Key, found.StateReason.Args["file"], found.StateReason.Args["scanner"], found.StateReason.Args["threat"]));
         Assert.False(await s.CurrentAsync(threat));
 
+        // Der Nachbau öffnet nur ZIP. Was die Prüfung aus einem GZ holt, bekommt er trotzdem zu sehen
+        var hidden = await s.UntilAsync(await s.SubmitAsync(("probe.txt.gz", Gzip(ClamdReplica.Eicar()))), ShipmentState.Rejected);
+        Assert.Equal(("inspection.reason.threat", "probe.txt.gz"), (hidden.StateReason!.Key, hidden.StateReason.Args["file"]));
+        var scan = Assert.Single(Assert.Single(await s.RunsAsync(hidden.Id)).Scans);
+        Assert.Equal((ScanOutcome.Infected, "Eicar-Test-Signature"), (scan.Outcome, scan.Threat));
+
         // Eine falsche Endung sperrt, auch wenn der Scanner nichts findet
         var wrong = await s.UntilAsync(await s.SubmitAsync(("rezept.csv", Zip(("a.txt", [65, 66])))), ShipmentState.Rejected);
         Assert.Equal("inspection.reason.rule", wrong.StateReason!.Key);
@@ -259,6 +265,13 @@ public sealed class InspectionFlowTests
         });
         var held = await s.UntilAsync(shipment.Id, ShipmentState.Held);
         Assert.Equal((HoldKind.Technical, "findings.inspection.readFailed.text"), (held.StateReason!.Hold, ((LocalizedText)held.StateReason.Args["reason"]!).Key));
+    }
+
+    private static byte[] Gzip(byte[] content)
+    {
+        using var buffer = new MemoryStream();
+        using (var gzip = new GZipStream(buffer, CompressionLevel.Optimal, leaveOpen: true)) gzip.Write(content);
+        return buffer.ToArray();
     }
 
     internal static byte[] Zip(params (string Name, byte[] Content)[] entries)

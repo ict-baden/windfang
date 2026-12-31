@@ -17,7 +17,7 @@ public sealed class FileInspector(string? tempFolder = null, Func<ITempSpace>? s
     public const string RulesVersion = "1.0";
 
     /// <inheritdoc/>
-    public Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, CancellationToken ct)
+    public Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, IUnpackedReceiver? unpacked, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(fileName);
         ArgumentNullException.ThrowIfNull(content);
@@ -25,7 +25,7 @@ public sealed class FileInspector(string? tempFolder = null, Func<ITempSpace>? s
         var names = new FindingList();
         NameRules.Check(fileName, "", names);
         // Eigener Thread: Die Zerleger rechnen lange und warten blockierend auf die Quelle
-        return Task.Factory.StartNew(() => Inspect(fileName, content, policy, names, ct), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        return Task.Factory.StartNew(() => Inspect(fileName, content, policy, unpacked, names, ct), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     /// <summary>Nur Schritt 1; der braucht keinen Hilfsprozess.</summary>
@@ -37,27 +37,34 @@ public sealed class FileInspector(string? tempFolder = null, Func<ITempSpace>? s
     }
 
     /// <summary>Schritte 2 bis 5, ohne den Namen selbst noch einmal zu beurteilen.</summary>
-    internal InspectionReport InspectContent(string fileName, IInspectionSource content, InspectionPolicy policy, CancellationToken ct) => Inspect(fileName, content, policy, new FindingList(), ct);
+    internal InspectionReport InspectContent(string fileName, IInspectionSource content, InspectionPolicy policy, IUnpackedReceiver? unpacked, CancellationToken ct) => Inspect(fileName, content, policy, unpacked, new FindingList(), ct);
 
-    private InspectionReport Inspect(string fileName, IInspectionSource source, InspectionPolicy policy, FindingList names, CancellationToken ct)
+    private InspectionReport Inspect(string fileName, IInspectionSource source, InspectionPolicy policy, IUnpackedReceiver? unpacked, FindingList names, CancellationToken ct)
     {
         using var limited = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limited.CancelAfter(policy.Timeout);
+        var allowance = new Allowance(limited, policy.Timeout);
         var folder = tempFolder ?? Path.GetTempPath();
         using var room = space?.Invoke() ?? new FolderSpace(folder);
-        var examination = new Examination(policy, new HeldMemory(folder, room, limited.Token), source.Length, limited.Token);
+        using var bundle = new UnpackedBundle(unpacked, policy.MaxEntryBytes, allowance, limited.Token);
+        var examination = new Examination(policy, new HeldMemory(folder, room, limited.Token), bundle, source.Length, limited.Token);
         foreach (var finding in names.Build()) examination.Findings.Add(finding);
         string? type = null;
         var complete = false;
         try
         {
             using var content = new SourceContent(source, limited.Token);
-            type = examination.Examine(fileName, content, "", Surroundings.Outside);
-            complete = true;
-        }
-        catch (LimitReachedException ex)
-        {
-            examination.Findings.Add(ex.Id, Verdict.Blocked, "", ("limit", ex.Limit));
+            var finished = true;
+            try
+            {
+                type = examination.Examine(fileName, content, "", Surroundings.Outside);
+            }
+            catch (LimitReachedException ex)
+            {
+                examination.Findings.Add(ex.Id, Verdict.Blocked, "", ("limit", ex.Limit));
+                finished = false;
+            }
+            bundle.Flush();
+            complete = finished;
         }
         catch (Exception ex) when (ct.IsCancellationRequested && ex is not OutOfMemoryException)
         {

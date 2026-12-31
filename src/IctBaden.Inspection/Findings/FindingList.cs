@@ -16,8 +16,12 @@ internal sealed class FindingList
     private readonly List<Finding> _items = [];
     private readonly Dictionary<string, (int Count, Verdict Worst)> _counts = new(StringComparer.Ordinal);
 
+    /// <summary>So viele Befunde halten die Datei an oder sperren sie.</summary>
+    public int Doubts { get; private set; }
+
     public void Add(string id, Verdict verdict, string path, params ReadOnlySpan<(string Name, object? Value)> values)
     {
+        if (verdict >= Verdict.Unchecked) Doubts++;
         var (count, worst) = _counts.GetValueOrDefault(id);
         _counts[id] = (count + 1, verdict > worst ? verdict : worst);
         if (count >= PerId) return;

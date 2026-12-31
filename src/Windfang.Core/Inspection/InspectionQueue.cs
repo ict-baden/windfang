@@ -292,10 +292,12 @@ internal sealed class InspectionQueue(
         // Kein Eintrag eines Archivs darf größer sein als das, was die Pflicht-Scanner nachweislich ganz lesen
         var policy = ScannerLimits.Apply(work.Policy, work.Scanners.Zip(scanners).Where(s => s.First.Required).Select(s => s.Second).OfType<IScanner>());
         InspectionReport report;
+        // Was die Prüfung auspackt, sehen die Scanner einzeln: Zu mancher Verpackung sagen sie „nichts gefunden“, ohne sie geöffnet zu haben
+        var unpacked = new UnpackedScans(scanners);
         try
         {
             await using var content = await Vault.OpenForInspectionAsync(work.File.BlobId, ct);
-            report = await fileInspector.InspectAsync(work.File.Name, content, policy, ct);
+            report = await fileInspector.InspectAsync(work.File.Name, content, policy, unpacked, ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -303,18 +305,18 @@ internal sealed class InspectionQueue(
             return (Failure(FindingIds.InspectionReadFailed), []);
         }
         // Auch was die Regeln schon sperren, sehen die Scanner: Ein Fund ist etwas anderes als ein verbotener Dateityp
-        var scans = await Task.WhenAll(work.Scanners.Zip(scanners).Select(s => ScanAsync(work, s.First, s.Second, ct)));
+        var scans = await Task.WhenAll(work.Scanners.Select((row, i) => ScanAsync(work, row, scanners[i], result => unpacked.With(i, result), ct)));
         return (report, scans);
     }
 
-    private async Task<Scan> ScanAsync(Work work, ScannerRow row, IScanner? scanner, CancellationToken ct)
+    private async Task<Scan> ScanAsync(Work work, ScannerRow row, IScanner? scanner, Func<ScanResult, ScanResult> withUnpacked, CancellationToken ct)
     {
         if (scanner is null) return Unchecked(ScannerPool.Misconfigured);
         try
         {
             // Jeder bekommt seinen eigenen Zugang; sie lesen verschieden schnell
             await using var content = await Vault.OpenForInspectionAsync(work.File.BlobId, ct);
-            return new Scan(row.Id, row.Name, row.Required, await scanner.ScanAsync(content, ct));
+            return new Scan(row.Id, row.Name, row.Required, withUnpacked(await scanner.ScanAsync(content, ct)));
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

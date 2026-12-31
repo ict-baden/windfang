@@ -27,7 +27,7 @@ public static class InspectWorker
             // Der Ordner, den der Server angelegt hat und wieder löscht. Path.GetTempPath übergeht ihn, wenn der Dienst unter Windows als SYSTEM läuft
             var folder = Environment.GetEnvironmentVariable("TMPDIR") is { Length: > 0 } given ? given : null;
             var source = new RemoteSource(input, output, start.Length);
-            var report = await Task.Factory.StartNew(() => new FileInspector(folder, () => new RemoteSpace(input, output)).InspectContent(start.FileName, source, start.Policy, ct), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
+            var report = await Task.Factory.StartNew(() => new FileInspector(folder, () => new RemoteSpace(input, output)).InspectContent(start.FileName, source, start.Policy, start.Unpacked ? new RemoteReceiver(input, output, start.Together) : null, ct), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
             await Frames.WriteAsync(output, FrameKind.Report, JsonSerializer.SerializeToUtf8Bytes(report, FrameJson.Default.InspectionReport), ct).ConfigureAwait(false);
             return 0;
         }
@@ -67,6 +67,47 @@ public static class InspectWorker
             var message = new byte[8];
             BinaryPrimitives.WriteInt64LittleEndian(message, bytes);
             return Frames.WriteAsync(output, FrameKind.Space, message, ct);
+        }
+    }
+
+    /// <summary>
+    /// Die Virenscanner kennt nur der Server. Er liest das Ausgepackte über die Leitung, und solange er liest, ist hier er der Fragende. Muss dafür die Datei selbst gelesen werden, steckt diese Rückfrage
+    /// ganz in seiner Anfrage.
+    /// </summary>
+    private sealed class RemoteReceiver(Stream input, Stream output, bool together) : IUnpackedReceiver
+    {
+        public bool Together => together;
+
+        public async Task ReceiveAsync(IInspectionSource content, CancellationToken ct)
+        {
+            var message = new byte[12];
+            BinaryPrimitives.WriteInt64LittleEndian(message, content.Length);
+            await Frames.WriteAsync(output, FrameKind.Unpacked, message.AsMemory(0, 8), ct).ConfigureAwait(false);
+            var buffer = new byte[64 * 1024];
+            while (true)
+            {
+                switch (await Frames.ReadHeadAsync(input, ct).ConfigureAwait(false))
+                {
+                    case (FrameKind.Release, _): return;
+                    case (FrameKind.ReadUnpacked, 12):
+                        await input.ReadExactlyAsync(message, ct).ConfigureAwait(false);
+                        var offset = BinaryPrimitives.ReadInt64LittleEndian(message);
+                        var count = Math.Min(BinaryPrimitives.ReadInt32LittleEndian(message.AsSpan(8)), buffer.Length);
+                        int read;
+                        try
+                        {
+                            read = await content.ReadAsync(offset, buffer.AsMemory(0, count), ct).ConfigureAwait(false);
+                        }
+                        catch (SourceFailedException)
+                        {
+                            await Frames.WriteAsync(output, FrameKind.Failed, default, ct).ConfigureAwait(false);
+                            break;
+                        }
+                        await Frames.WriteAsync(output, FrameKind.UnpackedData, buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                        break;
+                    default: throw new IOException("Der Server antwortet nicht.");
+                }
+            }
         }
     }
 

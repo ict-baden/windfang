@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Text;
 using IctBaden.Inspection.Archives;
 using IctBaden.Inspection.Content;
 using IctBaden.Inspection.Names;
@@ -32,7 +33,7 @@ internal sealed record Surroundings(string Path, int Depth, string? Custom)
 /// <summary>
 /// Die Prüfung einer Datei mit allem, was darin steckt. Läuft auf einem Thread; Grenzen gelten über alle Ebenen zusammen.
 /// </summary>
-internal sealed class Examination(InspectionPolicy policy, HeldMemory memory, long fileLength, CancellationToken ct)
+internal sealed class Examination(InspectionPolicy policy, HeldMemory memory, UnpackedBundle unpacked, long fileLength, CancellationToken ct)
 {
     private const long RatioFrom = 100_000_000;
     private long _entries;
@@ -71,6 +72,11 @@ internal sealed class Examination(InspectionPolicy policy, HeldMemory memory, lo
     {
         if (policy.MaxEntryBytes is { } limit && length > limit) Findings.Add(FindingIds.LimitEntrySize, Verdict.Unchecked, path, ("limit", Math.Max(1, limit >> 20)));
     }
+
+    /// <summary>
+    /// Gibt den Virenscannern etwas, das in einer Datei steckt. Wer etwas auspackt oder herausholt, ruft das auf: Ob ein Scanner dieselbe Verpackung auch öffnet, ist nie gewiss.
+    /// </summary>
+    public void HandOver(FileContent content, string extension) => unpacked.Add(content, extension);
 
     /// <summary>Betritt ein Archiv oder ein Dokument mit eingebetteten Dateien.</summary>
     public Surroundings Enter(Surroundings around, string path, string? custom)
@@ -143,6 +149,17 @@ internal sealed class Examination(InspectionPolicy policy, HeldMemory memory, lo
         var custom = MatchCustom(extension, content, path);
         var file = new ExaminedFile(this, name, extension, claimed, content, path, around, custom);
         var type = TypeDetector.Detect(content);
+        var doubts = Findings.Doubts;
+        var result = Inspect(file, type);
+        // Von einem bloßen Behälter haben die Scanner schon jede Datei einzeln. Ihn selbst brauchen sie nur, wo daran etwas nicht stimmt: Vielleicht öffnen sie, was hier niemand lesen konnte. Ein ZIP mit
+        // Mängeln nähmen sie nicht an (Scanners.ZipDirectory)
+        if (around.Depth > 0 && result != "zip" && !(result is "tar" or "gzip" or "7z" && Findings.Doubts == doubts)) HandOver(content, extension);
+        return result;
+    }
+
+    private string? Inspect(ExaminedFile file, string? type)
+    {
+        var (content, path, claimed) = (file.Content, file.Path, file.Claimed);
         // Ein ZIP-Verzeichnis am Ende einer anderen Datei: Das eine Programm zeigt ein Bild, das andere öffnet ein Archiv.
         if (type != "zip" && ZipDirectory.EndsLikeZip(content))
         {
@@ -173,6 +190,7 @@ internal sealed class Examination(InspectionPolicy policy, HeldMemory memory, lo
     {
         var end = ImageProbe.End(type, content);
         if (end is null) return;
+        if (end >= 0 && end < content.Length) HandOver(content.Slice(end.Value, content.Length - end.Value), "bin");
         if (end < 0) Findings.Add(FindingIds.TypeNotAsNamed, Verdict.Blocked, path, ("expected", TypeKey(type)));
         else if (end < content.Length)
         {
@@ -188,6 +206,7 @@ internal sealed class Examination(InspectionPolicy policy, HeldMemory memory, lo
         var kind = TextProbe.Probe(file.Content);
         if (kind is null) return file.Unknown();
 
+        HandOverPlain(file, kind);
         var start = TextCheck.Start(file.Content, kind);
         if (TextCheck.IsScript(start))
         {
@@ -233,11 +252,37 @@ internal sealed class Examination(InspectionPolicy policy, HeldMemory memory, lo
         };
     }
 
+    /// <summary>Text in UTF-16 oder mit Kennzeichen am Anfang bekommen die Scanner auch in schlichtem UTF-8: Ihre Muster stehen nur in dieser Form da.</summary>
+    private void HandOverPlain(ExaminedFile file, TextKind kind)
+    {
+        var content = file.Content;
+        if (kind.Encoding is not UnicodeEncoding)
+        {
+            if (content.Take(0, 3) is [0xEF, 0xBB, 0xBF]) HandOver(content.Slice(3, content.Length - 3), file.Extension);
+            return;
+        }
+        using var plain = new HeldContent(memory);
+        using var reader = TextProbe.Open(content, kind.Encoding);
+        var characters = new char[16 * 1024];
+        var bytes = new byte[3 * characters.Length + 3];
+        var encoder = new UTF8Encoding(false).GetEncoder();
+        int read;
+        while ((read = reader.Read(characters)) > 0)
+        {
+            ct.ThrowIfCancellationRequested();
+            plain.Append(bytes.AsSpan(0, encoder.GetBytes(characters.AsSpan(0, read), bytes, false)));
+        }
+        plain.Finish();
+        CheckEntrySize(plain.Length, file.Path);
+        HandOver(plain, file.Extension);
+    }
+
     private string? Xml(ExaminedFile file, string type)
     {
         string? root = null;
         FlatDocument? office = null;
         var (active, stylesheet, application) = (false, false, false);
+        using var binary = new EncodedParts(this, file.Path);
         try
         {
             var fine = XmlCheck.Report(file.Content, file.Path, Findings, ct, reader =>
@@ -253,7 +298,9 @@ internal sealed class Examination(InspectionPolicy policy, HeldMemory memory, lo
                     root ??= reader.LocalName;
                     active |= IsActive(reader, stylesheet);
                 }
-                office?.Visit(reader);
+                // Office-Dokumente holen ihre Beilagen selbst heraus
+                if (office is null) binary.Visit(reader);
+                else office.Visit(reader);
             }, type == "html" ? DocumentTypes.Xhtml : DocumentTypes.None);
             if (!fine) return file.Decide(type);
             var actual = root switch { "svg" => "svg", "RSLogix5000Content" => "l5x", "html" => "html", _ => "xml" };

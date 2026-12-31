@@ -32,6 +32,13 @@ internal static class Program
                 await StartAsync();
                 await Frame(output, 5, """{"verdict":3,"typeId":"csv","findings":[],"complete":true,"rulesVersion":"x"}"""u8.ToArray());
                 return 0;
+            // Bietet den Scannern etwas an und benimmt sich dann daneben
+            case "unpacked-huge": return await OfferAsync(long.MaxValue, null);
+            case "unpacked-empty": return await OfferAsync(0, null);
+            case "unpacked-one": return await OfferAsync(1, null);
+            case "unpacked-silent": return await OfferAsync(1000, null);
+            case "unpacked-garbage": return await OfferAsync(1000, () => Frame(output, 10, new byte[1001]));
+            case "unpacked-gone": return await OfferAsync(1000, () => { Environment.Exit(0); return Task.CompletedTask; });
             // Verrät im Typ, was der Prozess an Umgebung sieht
             case "environment":
                 await StartAsync();
@@ -55,6 +62,20 @@ internal static class Program
                 return 1;
             default: return 2;
         }
+    }
+
+    /// <summary>Kündigt etwas Ausgepacktes an und wartet, bis der Server danach fragt.</summary>
+    private static async Task<int> OfferAsync(long length, Func<Task>? answer)
+    {
+        await StartAsync();
+        await Frame(Console.OpenStandardOutput(), 8, BitConverter.GetBytes(length));
+        if (answer is not null)
+        {
+            await Console.OpenStandardInput().ReadExactlyAsync(new byte[17]);
+            await answer();
+        }
+        await Task.Delay(Timeout.Infinite);
+        return 1;
     }
 
     /// <summary>Wartet wie der echte Hilfsprozess auf den Auftrag. Wer vorher endet, gilt zu Recht als abgestürzt.</summary>

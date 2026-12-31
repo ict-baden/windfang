@@ -22,7 +22,7 @@ public sealed class QueueTests
         public ConcurrentQueue<string> Seen { get; } = [];
         public SemaphoreSlim Go { get; } = new(0);
 
-        public async Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, CancellationToken ct)
+        public async Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, IUnpackedReceiver? unpacked, CancellationToken ct)
         {
             Seen.Enqueue(fileName);
             await Go.WaitAsync(ct);
