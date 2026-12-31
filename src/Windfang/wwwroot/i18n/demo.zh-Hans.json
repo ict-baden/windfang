@@ -8,6 +8,7 @@
   "demo.columns.measurements": "时间|压力|温度|节拍",
   "demo.columns.recipe": "产品|配料|用量|温度",
   "demo.console.accounts": "所有帐户的密码：{password}",
+  "demo.console.keep": "按 Ctrl+C 结束。数据保留在 {folder}。",
   "demo.console.stop": "按 Ctrl+C 结束，数据随后删除。",
   "demo.declined": "特别版配方",
   "demo.declined.purpose": "用于周五试运行",

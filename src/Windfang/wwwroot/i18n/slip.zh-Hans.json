@@ -36,7 +36,7 @@
   "slip.scan.unchecked": "“{scanner}”无法检查此文件。",
   "slip.sign.given": "移交：姓名、日期、签名",
   "slip.sign.taken": "接收：姓名、日期、签名",
-  "slip.state.available": "已批准，可以领取",
+  "slip.state.available": "可以领取",
   "slip.state.awaitingApproval": "等待批准",
   "slip.state.checking": "正在检查",
   "slip.state.collected": "已领取",

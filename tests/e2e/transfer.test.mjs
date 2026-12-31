@@ -83,6 +83,11 @@ test('abgeben, prüfen, freigeben, abholen, als Paket prüfen', { timeout: 600_0
   assert.equal(detail.state, 'collected');
   assert.deepEqual(detail.pickups.map(p => [p.files, p.complete, p.confirmed]), [[3, 3, 3]]);
 
+  // Noch einmal in denselben Ordner: Es ist schon alles da, also ist nichts gescheitert
+  const again = await command(['fetch', '--to', into, '--shipment', waiting.number], 'plant');
+  assert.equal(again.code, 0, again.output);
+  assert.match(again.output, /Schon da/);
+
   const packed = await command(['fetch', '--to', media, '--package', '--shipment', waiting.number], 'plant');
   assert.equal(packed.code, 0, packed.output);
   const path = join(media, readdirSync(media).find(n => !n.startsWith('.')));

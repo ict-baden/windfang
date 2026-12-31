@@ -204,7 +204,7 @@ internal sealed class Outbox(
 
     /// <summary>Verweis in die Oberfläche einer Seite; ohne deren öffentliche Adresse keiner.</summary>
     public static Uri? LinkOf(GeneralSettings general, string? link, Side side = Side.Management) =>
-        string.IsNullOrEmpty(link) || !Uri.TryCreate(general.UrlOf(side)?.TrimEnd('/') + "/", UriKind.Absolute, out var root) || !Uri.TryCreate(root, link.TrimStart('/'), out var address) || address.Host != root.Host ? null : address;
+        string.IsNullOrEmpty(link) || !Uri.TryCreate(general.UrlOf(side)?.TrimEnd('/') + "/", UriKind.Absolute, out var root) || root.Scheme is not ("https" or "http") || !Uri.TryCreate(root, link.TrimStart('/'), out var address) || address.Host != root.Host ? null : address;
 
     private async Task<IReadOnlyList<Recipient>> ResolveAsync(IReadOnlyList<MailRecipient> to, string language, CancellationToken ct)
     {

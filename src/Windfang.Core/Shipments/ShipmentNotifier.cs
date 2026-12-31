@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using IctBaden.Inspection;
 using Windfang.Core.Approval;
 using Windfang.Core.Data;
 using Windfang.Core.Inspection;
@@ -33,6 +34,9 @@ internal static class ShipmentEvents
 /// </summary>
 internal sealed class ShipmentNotifier(IMailQueue mails, IEventLog log, ISettings settings, IRouteRights rights, IAccessFactory accesses, Clock clock)
 {
+    /// <summary>So viele Dateien nennt eine Mail beim Namen.</summary>
+    private const int MaxNames = 5;
+
     /// <summary>Reiht alles in der Transaktion des Übergangs ein. Ob eine geprüfte Sendung auf jemanden wartet, weiß erst das Modul <c>approval</c>; es ruft dann <see cref="WaitingAsync"/>.</summary>
     public async Task MovedAsync(DbTx tx, ShipmentInfo before, ShipmentInfo after, RouteInfo? route, Actor actor)
     {
@@ -62,7 +66,7 @@ internal sealed class ShipmentNotifier(IMailQueue mails, IEventLog log, ISetting
                 await SendAsync(letters, "held", route.From, letters.Sender);
                 break;
             case ShipmentState.Rejected when late:
-                await SendAsync(letters, "lateFinding", route.To, await tx.QueryAsync<string>("SELECT DISTINCT actor_id FROM pickups WHERE shipment_id = @Id AND actor LIKE 'user|%'", new { after.Id }));
+                await SendAsync(letters, "lateFinding", route.To, await CollectorsAsync(tx, after, route));
                 await SendAsync(letters, "lateFinding", route.From, letters.Sender);
                 await ToDecidersAsync(letters, "lateFinding", RouteRight.Approve);
                 break;
@@ -108,6 +112,14 @@ internal sealed class ShipmentNotifier(IMailQueue mails, IEventLog log, ISetting
         await SendAsync(letters, about, Side.Office, office, link);
     }
 
+    /// <summary>Wer die Dateien hat. Hat ein Programm abgeholt, weiß der Server nicht, wer mit ihnen arbeitet: Dann sind es alle, die an der Strecke abholen dürfen.</summary>
+    private async Task<IEnumerable<string>> CollectorsAsync(DbTx tx, ShipmentInfo shipment, RouteInfo route)
+    {
+        var people = await tx.QueryAsync<string>("SELECT DISTINCT actor_id FROM pickups WHERE shipment_id = @Id AND actor LIKE 'user|%'", new { shipment.Id });
+        var byProgram = await tx.ScalarAsync<long>("SELECT COUNT(*) FROM pickups WHERE shipment_id = @Id AND actor LIKE 'apiClient|%'", new { shipment.Id }) > 0;
+        return byProgram ? people.Concat(Ids(await rights.HoldersAsync(tx, route.Id, RouteRight.Collect))) : people;
+    }
+
     private async Task SendAsync(Letters letters, string about, Side side, IEnumerable<string> to, string? link = null)
     {
         var emergency = about == "emergency";
@@ -128,14 +140,19 @@ internal sealed class ShipmentNotifier(IMailQueue mails, IEventLog log, ISetting
     private static async Task<Dictionary<string, object?>> ArgsAsync(Letters letters)
     {
         var shipment = letters.Shipment;
-        var files = await letters.Tx.ScalarAsync<long>("SELECT COUNT(*) FROM shipment_files WHERE shipment_id = @Id", new { shipment.Id });
-        var lines = new List<LocalizedText> { Line("route", letters.Route.Name), Line("sender", shipment.Sender.Name), Line("purpose", shipment.Purpose), Line("files", files) };
+        var files = await ShipmentStore.FilesAsync(letters.Tx, shipment.Id);
+        var open = files.Where(f => f.Verdict == Verdict.Unchecked).ToList();
+        var lines = new List<LocalizedText> { Line("route", letters.Route.Name), Line("sender", shipment.Sender.Name), Line("purpose", shipment.Purpose), Line("files", files.Count) };
+        if (open.Count > 0) lines.Add(new LocalizedText("shipments.mail.line.unchecked", new Dictionary<string, object?> { ["value"] = string.Join(", ", open.Take(MaxNames).Select(f => f.Name)), ["more"] = Math.Max(0, open.Count - MaxNames) }));
         // „Freigegeben von …“ ist eine Entscheidung, alles andere ein Grund. Dass nichts auffiel, braucht keine eigene Zeile.
         if (shipment.StateReason is { Key: not ApprovalStates.Automatic } reason) lines.Add(Line(reason.Key.StartsWith(ApprovalStates.Prefix, StringComparison.Ordinal) && reason.Args.ContainsKey("person") ? "decision" : "reason", new LocalizedText(reason.Key, reason.Args)));
         if (shipment.StateReason?.Comment is { } comment) lines.Add(Line("comment", comment));
         return new Dictionary<string, object?>
         {
             ["number"] = shipment.Number, ["subject"] = shipment.Subject, ["until"] = shipment.ExpiresAt is { } until ? new { time = until } : null, ["details"] = new { lines },
+            // „Geprüft“ und „freigegeben“ stehen nur dort, wo es stimmt.
+            ["checked"] = new LocalizedText(open.Count == 0 ? "shipments.mail.checked" : "shipments.mail.excepted"),
+            ["release"] = shipment.State != ShipmentState.Available ? null : new LocalizedText(ReleaseForms.TextOf(ReleaseForms.Of((await DecisionStore.OfAsync(letters.Tx, shipment.Id)).Select(d => (d.Kind, d.Person.Kind)), files.Select(f => f.Verdict)))),
         };
     }
 

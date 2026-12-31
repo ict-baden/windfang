@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using IctBaden.Inspection;
 using Windfang.Core.Data;
 using Windfang.Core.Security;
 
@@ -37,6 +38,59 @@ internal static class ApprovalStates
 
     /// <summary>Lag ohne menschliche Freigabe bereit, bis eine erneute Prüfung etwas bemerkte.</summary>
     public const string Noticed = "approval.state.noticed";
+}
+
+/// <summary>
+/// Wie eine bereitliegende oder abgeholte Sendung durchgekommen ist. Was der Empfänger liest (Mail, Abholkarte, Einzelansicht, Begleitzettel, <c>verify</c>), folgt allein daraus: „Geprüft und
+/// freigegeben“ steht nur dort, wo beides stimmt. Sätze: <c>approval.release.&lt;Art&gt;</c>, für wenig Platz <c>approval.release.&lt;Art&gt;.short</c>.
+/// </summary>
+public enum ReleaseForm
+{
+    /// <summary>Vollständig geprüft, und ein Mensch hat freigegeben.</summary>
+    Approved,
+
+    /// <summary>Vollständig geprüft, nichts fiel auf, und die Strecke verlangt dann keine Freigabe.</summary>
+    Automatic,
+
+    /// <summary>Vollständig geprüft, aber ohne auf die Freigabe zu warten.</summary>
+    Emergency,
+
+    /// <summary>Nicht alles ließ sich prüfen; ein Mensch hat es mit einer Ausnahme weitergegeben, und ein Mensch hat freigegeben.</summary>
+    Exception,
+
+    /// <summary>Nicht alles ließ sich prüfen, und auf die Freigabe wurde nicht gewartet.</summary>
+    EmergencyException,
+
+    /// <summary>Eine spätere Prüfung kam zu einem anderen Ergebnis, das die damalige Freigabe nicht deckt. Das gibt es nur bei Abgeholtem; herausgegeben wird es nicht mehr.</summary>
+    Outdated,
+}
+
+/// <summary>Die eine Stelle, die über <see cref="ReleaseForm"/> entscheidet, für Datenbank und Paket gleich.</summary>
+internal static class ReleaseForms
+{
+    /// <summary>Aus der Datenbank und aus einem Paket: alle Entscheidungen nach Zeit und die Urteile aller Dateien.</summary>
+    public static ReleaseForm Of(IEnumerable<(DecisionKind Kind, ActorKind Person)> decisions, IEnumerable<Verdict?> verdicts)
+    {
+        var all = decisions.ToList();
+        var last = all.LastOrDefault(d => d.Kind is DecisionKind.Approved or DecisionKind.Declined or DecisionKind.Emergency, (Kind: DecisionKind.Declined, Person: ActorKind.System));
+        return Of(last.Kind, last.Person == ActorKind.System, all.Any(d => d.Kind == DecisionKind.Exception), verdicts.Max(v => v ?? Verdict.Blocked));
+    }
+
+    /// <param name="last">Letzte Freigabe, Ablehnung oder Notfreigabe.</param>
+    /// <param name="byServer">Sie kam vom Server, nicht von einem Menschen.</param>
+    /// <param name="excepted">Es gibt eine Ausnahme.</param>
+    /// <param name="worst">Schlechtestes Urteil über die Dateien.</param>
+    public static ReleaseForm Of(DecisionKind last, bool byServer, bool excepted, Verdict worst) => (last, worst) switch
+    {
+        (not (DecisionKind.Approved or DecisionKind.Emergency), _) or (_, Verdict.Blocked) => ReleaseForm.Outdated,
+        (_, Verdict.Unchecked) => byServer || !excepted ? ReleaseForm.Outdated : last == DecisionKind.Emergency ? ReleaseForm.EmergencyException : ReleaseForm.Exception,
+        (DecisionKind.Emergency, _) => ReleaseForm.Emergency,
+        _ when byServer => worst == Verdict.Allowed ? ReleaseForm.Automatic : ReleaseForm.Outdated,
+        _ => ReleaseForm.Approved,
+    };
+
+    /// <summary>Textschlüssel des ganzen Satzes.</summary>
+    public static string TextOf(ReleaseForm form) => "approval.release." + EnumText.Of(form);
 }
 
 /// <summary>Entscheidung eines Menschen; wird nur angefügt.</summary>

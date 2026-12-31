@@ -84,6 +84,7 @@
 .slip-state { margin-top: 14px; padding: 8px 12px; border: 1px solid #bfc6d1; border-radius: 6px; font-weight: 600; }
 .slip-state-rejected, .slip-state-declined { border-color: #b42a2a; color: #b42a2a; }
 .slip-state-available, .slip-state-collected { border-color: #0a7433; color: #0a7433; }
+.slip-release { margin-top: 8px; }
 .slip-data { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 20px; margin: 16px 0 0; }
 .slip-data dt { color: #4a5260; }
 .slip-data dd { margin: 0; white-space: pre-line; }

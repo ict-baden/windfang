@@ -1,5 +1,5 @@
 {
-  "pickup.about": "Ce qui est prêt pour ce côté. Tout a été contrôlé et approuvé.",
+  "pickup.about": "Ce qui est prêt pour ce côté. Chaque carte indique comment l’envoi a été contrôlé et transmis.",
   "pickup.again": "Retirer à nouveau",
   "pickup.all": "{count, plural, =2 {Retirer les deux fichiers} other {Retirer les # fichiers}}",
   "pickup.earlier": "Déjà retirés",
@@ -11,10 +11,12 @@
   "pickup.left.hours": "{count, plural, one {encore # heure} other {encore # heures}}",
   "pickup.left.over": "délai écoulé",
   "pickup.none": "Rien à retirer pour l’instant",
-  "pickup.none.text": "Dès qu’un envoi est approuvé, il s’affiche ici tout seul.",
+  "pickup.none.text": "Dès qu’un envoi est prêt, il s’affiche ici tout seul.",
   "pickup.one": "Retirer",
   "pickup.package": "Paquet pour clé USB",
   "pickup.package.help": "Le paquet est signé. Sur un ordinateur sans connexion, « windfang verify » indique si quelque chose a été modifié.",
   "pickup.started": "Votre navigateur enregistre le fichier.",
-  "pickup.started.many": "Votre navigateur enregistre les fichiers. S’il demande l’accord pour plusieurs fichiers, acceptez."
+  "pickup.started.many": "Votre navigateur enregistre les fichiers. S’il demande l’accord pour plusieurs fichiers, acceptez.",
+  "pickup.unchecked": "Cela concerne : {names}",
+  "pickup.unchecked.more": "{names} et {count, number} de plus"
 }

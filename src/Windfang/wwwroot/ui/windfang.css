@@ -491,6 +491,12 @@
 .pick-title { font-size: 25px; font-weight: 650; letter-spacing: -0.015em; line-height: 1.22; overflow-wrap: anywhere; }
 .pick-purpose { font-size: 16.5px; line-height: 1.45; overflow-wrap: anywhere; }
 .pick-meta { font-size: 15px; }
+.pick-release { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 11px; align-items: start; font-size: 15.5px; line-height: 1.45; color: var(--ink-2); }
+.pick-release .ic { margin-top: 1px; }
+.pick-release.tone-good .ic { color: var(--good); }
+.pick-release.tone-warning { padding: 13px 15px; border-radius: 13px; background: var(--warning-bg); color: var(--ink); }
+.pick-release.tone-warning .ic { color: var(--warning-text); }
+.pick-release-files { margin-top: 4px; font-weight: 600; overflow-wrap: anywhere; }
 .pick-actions { display: grid; gap: 14px; margin-top: 10px; }
 .pick-button { min-height: 78px; border-radius: 15px; font-size: 21px; font-weight: 650; gap: 13px; white-space: normal; touch-action: manipulation; }
 .pick-button .ic { width: 30px; height: 30px; }

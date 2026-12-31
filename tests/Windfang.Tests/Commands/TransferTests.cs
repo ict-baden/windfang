@@ -216,6 +216,78 @@ public sealed class TransferTests : IDisposable
         Assert.Contains("Nichts abzuholen", _output.ToString());
     }
 
+    /// <summary>In eine Sendung passen 200 Dateien; ein größerer Ordner blieb früher für immer liegen. Dasselbe gilt für zwei Namen, die unter Windows einer wären.</summary>
+    [Fact]
+    public async Task A_folder_too_large_for_one_shipment_becomes_several()
+    {
+        await using var server = await FakeServer.StartAsync();
+        for (var i = 0; i < 201; i++) Put($"m{i:000}.csv", [(byte)i]);
+        if (OperatingSystem.IsLinux()) Put("M000.csv", [0]);
+        Assert.Equal(0, await SendAsync(server, _box, o => o with { Then = AfterSending.Move, Subject = "Messwerte", Wait = TimeSpan.FromMinutes(1) }));
+        var shipments = server.Shipments.Values.OrderBy(s => s.Number).ToList();
+        Assert.Equal(OperatingSystem.IsLinux() ? [200, 2] : [200, 1], shipments.Select(s => s.Files.Count));
+        Assert.All(shipments, s => Assert.Equal(s.Files.Count, s.Files.Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()));
+        Assert.Equal(["Messwerte (1/2)", "Messwerte (2/2)"], shipments.Select(s => s.Subject));
+        Assert.Empty(Left());
+        foreach (var shipment in shipments) Assert.Equal(shipment.Files.Count, Directory.GetFiles(Path.Combine(_box, SendCommand.SentFolder, shipment.Number)).Length);
+
+        // Scheitert die zweite, ist die erste trotzdem erledigt, und der nächste Lauf macht dort weiter.
+        for (var i = 0; i < 201; i++) Put($"n{i:000}.csv", [(byte)i]);
+        var created = 0;
+        server.Disturb = async context =>
+        {
+            if (context.Request.Method != "POST" || !context.Request.Path.Value!.EndsWith("/shipments", StringComparison.Ordinal) || ++created != 2) return false;
+            await FakeServer.FailAsync(context, 409, "WFG-4501", "Die Strecke ist angehalten.");
+            return true;
+        };
+        await Assert.ThrowsAsync<RemoteException>(() => SendAsync(server, _box, o => o with { Then = AfterSending.Move }));
+        Assert.Contains("W-2043", _warnings.ToString());
+        Assert.Equal(["n200.csv"], Left());
+        Assert.Equal(0, await SendAsync(server, _box, o => o with { Then = AfterSending.Move }));
+        Assert.Empty(Left());
+    }
+
+    /// <summary>Nach dem Zurückspielen einer Sicherung liegt Abgeholtes auf dem Server wieder bereit. Ist hier alles schon da, wird es nur bestätigt und nicht jeden Lauf neu gemeldet.</summary>
+    [Fact]
+    public async Task What_is_already_here_unchanged_counts_as_collected()
+    {
+        await using var server = await FakeServer.StartAsync();
+        var shipment = server.Put(("rezept.csv", [1, 2, 3]), ("leer.txt", []));
+        Assert.Equal(0, await FetchAsync(server));
+        shipment.State = "available";
+        var recipe = Path.Combine(_box, shipment.Number, "rezept.csv");
+        var written = File.GetLastWriteTimeUtc(recipe);
+        Assert.Equal(0, await FetchAsync(server));
+        Assert.Equal(4, server.Confirmed.Count);
+        Assert.Equal(("collected", written), (shipment.State, File.GetLastWriteTimeUtc(recipe)));
+        Assert.Equal(0, await FetchAsync(server, o => o with { Shipment = shipment.Number })); // ausdrücklich noch einmal, in denselben Ordner
+        Assert.Empty(_warnings.ToString());
+        Assert.False(Directory.Exists(Path.Combine(_box, shipment.Number + ".part")));
+
+        // Anderer Inhalt bleibt, wie er ist, und die Meldung sagt, was zu tun ist.
+        File.WriteAllBytes(recipe, [9]);
+        shipment.State = "available";
+        Assert.Equal(1, await FetchAsync(server));
+        Assert.Equal([9], File.ReadAllBytes(recipe));
+        Assert.Contains("umbenennen", _warnings.ToString());
+        Assert.Equal("available", shipment.State);
+    }
+
+    [Fact]
+    public async Task The_same_package_is_not_stored_twice()
+    {
+        await using var server = await FakeServer.StartAsync();
+        var shipment = server.Put(("rezept.csv", [1, 2]));
+        var good = new Packages(() => [new CheckedFile("rezept.csv", 2, FakeServer.Sha([1, 2]), true)]);
+        for (var i = 0; i < 2; i++)
+        {
+            shipment.State = "available";
+            Assert.Equal(0, await FetchAsync(server, o => o with { Package = true }, good));
+        }
+        Assert.Equal(2, server.Confirmed.Count);
+        Assert.Equal([shipment.Number + ".zip"], Directory.GetFiles(_box).Select(Path.GetFileName).Where(n => n![0] != '.'));
+    }
+
     [Fact]
     public async Task An_interrupted_run_is_continued_even_if_the_server_counts_it_as_collected()
     {
@@ -328,15 +400,20 @@ public sealed class TransferTests : IDisposable
     public void Reports_say_what_a_signature_proves()
     {
         var package = Packages.Of([new CheckedFile("rezept\u001b[2J.csv", 2, FakeServer.Sha([1, 2]), false)]);
-        PackageSummary.Write(package, false, _output);
+        PackageSummary.Write(package, new Texts(new WebFiles(), NullLogger<Texts>.Instance), false, _output);
         var text = _output.ToString();
         Assert.Contains("--fingerprint", text);
-        Assert.Contains("mit Ausnahme weitergegeben", text);
+        Assert.Contains("mit einer Ausnahme weitergegeben", text);
+        Assert.Contains("rezept�[2J.csv  (ließ sich nicht vollständig prüfen)", text);
+        Assert.DoesNotContain("geprüft und freigegeben", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain('\u001b', text);
         Assert.DoesNotContain("sicher", text);
     }
 
     // ---------- Hilfen ----------
+
+    /// <summary>Was in der Ablage noch liegt, ohne die Sperre des Befehls.</summary>
+    private IReadOnlyList<string> Left() => [.. Directory.GetFiles(_box).Select(p => Path.GetFileName(p)).Where(n => n[0] != '.')];
 
     private string Put(string name, byte[] content)
     {
@@ -382,7 +459,7 @@ public sealed class TransferTests : IDisposable
 
         public static CheckedPackage Of(IReadOnlyList<CheckedFile> files) => new()
         {
-            Number = "W-2041", Subject = "Rezepte", Purpose = "Umstellung", Route = "Rezepte → Linie 2", Sender = "Lena", Decisions = ["Freigegeben von Frank"], CreatedAt = DateTimeOffset.UnixEpoch, Server = "Werk Süd",
+            Number = "W-2041", Subject = "Rezepte", Purpose = "Umstellung", Route = "Rezepte → Linie 2", Sender = "Lena", Decisions = ["Freigegeben von Frank"], Release = files.All(f => f.Checked) ? Core.Approval.ReleaseForm.Approved : Core.Approval.ReleaseForm.Exception, CreatedAt = DateTimeOffset.UnixEpoch, Server = "Werk Süd",
             Fingerprint = "11111 22222 33333", Files = files,
         };
     }

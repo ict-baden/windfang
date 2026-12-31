@@ -4,6 +4,20 @@ All notable changes to Windfang are documented here. Format: [Keep a Changelog](
 
 ## [Unreleased]
 
+### Changed
+
+- **Mails, the page *Collect*, the shipment, the slip and `windfang verify` say how a shipment really got through,** in the same words everywhere. “Checked and approved” only appears where both are true; after an exception, an emergency release or without an approval it says so and names the files that could not be checked.
+- `windfang send` makes several shipments out of a folder with more than 200 files, or with names that differ only in upper and lower case. Before, such a folder was never handed in.
+- `windfang fetch` treats a shipment as done if its folder or package is already there with the same contents, for example after a backup was restored.
+- If something is found in files that an API access has collected, everybody who may collect on the route gets the mail.
+
+### Fixed
+
+- Mails and webhooks no longer contain a broken link while the addresses of office and plant have not been entered (Linux).
+- Commands explain errors in a sentence instead of showing internal names.
+- The demo with a folder of your own says that the data stays there.
+- The guides now say what happens to approvals and numbers after a restore, that withdrawn files are deleted only after some days, and where four eyes end when a program hands in.
+
 ## [1.0.0] - 2026-12-31
 
 The first public version of Windfang, the self-hosted file transfer lock between office and plant networks. Files are handed in on one side, checked, approved and picked up on the other. It runs on Windows, Linux or in a container, with SQLite or PostgreSQL.

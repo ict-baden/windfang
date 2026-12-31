@@ -20,6 +20,7 @@ internal sealed class SlipDocument
         :root{color-scheme:light}body{font:15px/1.5 "Segoe UI",system-ui,sans-serif;color:#14181f;background:#fff;margin:0 auto;padding:32px 24px;max-width:820px}
         h1{font-size:24px;margin:0 0 2px}h2{font-size:16px;margin:28px 0 8px;border-bottom:1px solid #bfc6d1;padding-bottom:4px}p{margin:4px 0}.sub{color:#4a5260}
         dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 18px;margin:16px 0}dt{color:#4a5260}dd{margin:0;overflow-wrap:anywhere;white-space:pre-line}
+        .release{border:1px solid #bfc6d1;border-radius:6px;padding:10px 14px;margin:18px 0}
         ol,ul{margin:0;padding:0;list-style:none}li{padding:10px 0;border-top:1px solid #dfe3ea;break-inside:avoid}li:first-child{border-top:0}li ul{padding:4px 0 0 16px;list-style:disc}li li{border:0;padding:2px 0}
         code{font:12.5px/1.5 Consolas,ui-monospace,monospace;overflow-wrap:anywhere}.name{font-weight:600;overflow-wrap:anywhere}
         .sign{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-top:56px;break-inside:avoid}.sign div{border-top:1px solid #14181f;padding-top:6px;font-size:13px}
@@ -51,6 +52,7 @@ internal sealed class SlipDocument
         if (m.Shipment.SubmittedAt is { } submitted) Row("slip.field.submitted", Time(submitted));
         Row("slip.field.collected", T("slip.collected", ("person", m.CollectedBy.Name), ("time", Time(m.CreatedAt))));
         _html.Append("</dl>\n");
+        Element("p", T(ReleaseForms.TextOf(m.Release)), "release");
 
         Element("h2", T("slip.files", ("count", m.Files.Count)));
         _html.Append("<ol>\n");

@@ -105,7 +105,12 @@ internal sealed class FetchCommand(RemoteServer server, IPackageCheck? packages,
         if (shipment.Files.FirstOrDefault(f => !LocalName.IsUsable(f.Name)) is { } odd) throw new ConfigurationException($"„{ConsoleText.Clean(odd.Name)}“ taugt hier nicht als Dateiname. Mit --package geht es als Paket.");
         if (shipment.Files.GroupBy(f => f.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new ConfigurationException($"„{twice.Key}“ kommt mehrfach vor. Mit --package geht es als Paket.");
         var target = options.Flat ? folder : Path.Combine(folder, shipment.Number);
-        if (!options.Flat && Exists(target)) throw new ConfigurationException($"{target} gibt es schon.");
+        if (!options.Flat && Exists(target))
+        {
+            if (!await IsSameAsync(target, shipment, ct)) throw new ConfigurationException($"{target} gibt es schon, mit anderem Inhalt. Bitte prüfen, was dort liegt, und den Ordner umbenennen; dann kommt die Sendung beim nächsten Lauf.");
+            await ConfirmExistingAsync(shipment, target, PartOf(folder, shipment, options), ct);
+            return;
+        }
         if (options.Flat && !options.Replace)
         {
             foreach (var file in shipment.Files.Where(f => Exists(Path.Combine(folder, f.Name))))
@@ -134,7 +139,49 @@ internal sealed class FetchCommand(RemoteServer server, IPackageCheck? packages,
             Directory.Move(part, target);
         }
         output.WriteLine($"Abgeholt: {shipment.Number}, {ConsoleText.Amount(shipment.Files.Count, shipment.Files.Sum(f => f.Size))}, nach {target}");
+        SayRelease(shipment);
         await ConfirmAsync(shipment, file => pickups.GetValueOrDefault(file.Id), ct);
+    }
+
+    /// <summary>Alle Dateien der Sendung liegen dort, mit denselben Prüfsummen. Was sonst noch dabeiliegt, geht die Sendung nichts an.</summary>
+    private static async Task<bool> IsSameAsync(string target, RemoteShipment shipment, CancellationToken ct)
+    {
+        if (!Directory.Exists(target) || new DirectoryInfo(target).LinkTarget is not null) return false;
+        foreach (var file in shipment.Files)
+        {
+            var info = new FileInfo(Path.Combine(target, file.Name));
+            if (!info.Exists || info.LinkTarget is not null || info.Length != file.Size || await ShaAsync(info.FullName, ct) != file.Sha256!.ToLowerInvariant()) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Alles ist schon da, nur der Server weiß es nicht (mehr), etwa nach dem Zurückspielen einer Sicherung. Bestätigen lässt sich nur eine Abholung; dafür genügt von jeder Datei das letzte Byte.
+    /// An den vorhandenen Dateien ändert sich nichts.
+    /// </summary>
+    private async Task ConfirmExistingAsync(RemoteShipment shipment, string target, string part, CancellationToken ct)
+    {
+        var pickups = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var file in shipment.Files.OrderBy(f => f.Position))
+        {
+            var pickup = await server.RetryAsync(async () =>
+            {
+                using var response = await server.DownloadAsync($"shipments/{Uri.EscapeDataString(shipment.Id)}/files/{file.Position}/download", Math.Max(0, file.Size - 1), file.Sha256, ct);
+                return PickupOf(response); // mehr als die Kennung im Kopf braucht es nicht
+            }, ct);
+            if (pickup is not null) pickups[file.Id] = pickup;
+        }
+        await ConfirmAsync(shipment, file => pickups.GetValueOrDefault(file.Id), ct);
+        // Ein halber Rest daneben hielte die Sendung sonst für immer in der Liste
+        if (Directory.Exists(part) && new DirectoryInfo(part).LinkTarget is null) Directory.Delete(part, recursive: true);
+        output.WriteLine($"Schon da: {shipment.Number}, unverändert in {target}");
+        SayRelease(shipment);
+    }
+
+    /// <summary>Wer die Dateien benutzt, soll es wissen, wenn nicht alles geprüft ist oder niemand freigegeben hat. Der gewöhnliche Weg braucht keine Zeile.</summary>
+    private void SayRelease(RemoteShipment shipment)
+    {
+        if (shipment.Release is { } release and not ("approved" or "automatic") && texts.Has("approval.release." + release)) output.WriteLine($"  {texts.Get("de", "approval.release." + release)}");
     }
 
     private async Task FetchPackageAsync(RemoteShipment shipment, string folder, FetchOptions options, CancellationToken ct)
@@ -157,7 +204,6 @@ internal sealed class FetchCommand(RemoteServer server, IPackageCheck? packages,
         }, ct);
         if (!LocalName.IsUsable(name)) throw new ConfigurationException("Der Server nennt für das Paket keinen brauchbaren Namen.");
         var target = Path.Combine(folder, name);
-        if (Exists(target)) throw new ConfigurationException($"{target} gibt es schon.");
         CheckedPackage package;
         try
         {
@@ -170,11 +216,36 @@ internal sealed class FetchCommand(RemoteServer server, IPackageCheck? packages,
         }
         var inside = package.Files.Select(f => (f.Name, Sha: f.Sha256.ToLowerInvariant())).Order();
         if (!inside.SequenceEqual(shipment.Files.Select(f => (f.Name, Sha: f.Sha256!.ToLowerInvariant())).Order())) throw new ConfigurationException("Das Paket enthält andere Dateien als die Sendung.");
+        if (Exists(target))
+        {
+            // Jedes Paket ist neu unterschrieben und damit anders als das letzte; es zählt, ob dieselbe Sendung vom selben Server darin ist.
+            if (!await IsSamePackageAsync(target, package, ct)) throw new ConfigurationException($"{target} gibt es schon, mit anderem Inhalt. Bitte prüfen, was dort liegt, und die Datei umbenennen; dann kommt das Paket beim nächsten Lauf.");
+            File.Delete(part);
+            await ConfirmAsync(shipment, _ => pickup, ct);
+            output.WriteLine($"Schon da: {shipment.Number}, unverändert in {target}");
+            SayRelease(shipment);
+            return;
+        }
         Mark(part, options);
         File.Move(part, target);
         output.WriteLine($"Abgeholt: {shipment.Number}, signiertes Paket, nach {target}");
         output.WriteLine($"Fingerabdruck des Absenders: {package.Fingerprint}");
+        SayRelease(shipment);
         await ConfirmAsync(shipment, _ => pickup, ct);
+    }
+
+    private async Task<bool> IsSamePackageAsync(string target, CheckedPackage fresh, CancellationToken ct)
+    {
+        if (!File.Exists(target) || new FileInfo(target).LinkTarget is not null) return false;
+        try
+        {
+            var there = await packages!.CheckAsync(target, fresh.Fingerprint, ct);
+            return there.Number == fresh.Number && there.Files.Select(f => (f.Name, f.Sha256)).SequenceEqual(fresh.Files.Select(f => (f.Name, f.Sha256)));
+        }
+        catch (ApiException)
+        {
+            return false; // kein Paket, beschädigt oder von einem anderen Server
+        }
     }
 
     /// <summary>Lädt eine Datei fertig, auch wenn schon ein Teil da ist, und prüft sie. Liefert die Kennung der Abholung.</summary>

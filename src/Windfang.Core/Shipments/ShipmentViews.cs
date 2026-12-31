@@ -71,6 +71,9 @@ public record ShipmentSummary
     /// <summary>Schlechtestes Urteil; <c>null</c>, solange eines fehlt und nichts gesperrt ist.</summary>
     public Verdict? Verdict { get; init; }
 
+    /// <summary>Wie sie durchgekommen ist; nur bei Bereitliegendem und Abgeholtem.</summary>
+    public ReleaseForm? Release { get; init; }
+
     /// <summary>Fassung.</summary>
     public required int Version { get; init; }
 }

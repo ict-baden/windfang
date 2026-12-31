@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT
 using IctBaden.Inspection;
+using Windfang.Commands;
 using Windfang.Core;
 using Windfang.Core.Approval;
 using Windfang.Core.Data;
 using Windfang.Core.Inspection;
 using Windfang.Core.Operations;
+using Windfang.Core.Package;
 using Windfang.Core.Routes;
 using Windfang.Core.Security;
 using Windfang.Core.Shipments;
 using Windfang.Core.Vault;
 using Windfang.Tests.Fakes;
+using Windfang.Tests.Operations;
 
 namespace Windfang.Tests.Approval;
 
@@ -133,6 +136,117 @@ public sealed class ApprovalTests
         var normal = await gate.Shipments.SendAsync(gate.Route.Id, olga);
         await gate.Approvals.ApproveAsync(await gate.AsAsync("frank"), normal.Id, new DecisionInput(normal.Version));
         Assert.Equal("available", await OlgaAsync());
+    }
+
+    /// <summary>Nach einer Ausnahme, einer Notfreigabe oder ohne Freigabe durch einen Menschen steht nirgends „geprüft und freigegeben“: Mail, Begleitzettel und <c>verify</c> sagen dasselbe.</summary>
+    [Fact]
+    public async Task Everybody_reads_how_a_shipment_was_really_released()
+    {
+        await using var smtp = new FakeSmtp();
+        await using var gate = await Gate.OpenAsync(route: r => r with { AllowUnchecked = true, EmergencyAllowed = true });
+        await gate.Server.ChangeAsync<MailSettings>(s => s with { Host = "127.0.0.1", Port = smtp.Port, Security = MailSecurity.None, SenderAddress = "windfang@werk.example" });
+        await gate.Server.ChangeAsync<GeneralSettings>(s => s with { OfficeUrl = "https://buero.werk.example", PlantUrl = "https://anlage.werk.example" });
+        async Task<string> MailAsync(string to, string number, string word)
+        {
+            string? text = null;
+            await MailTests.UntilAsync(() => (text = smtp.Received.Where(m => m.To == to + "@werk.example" && m.Message.Subject!.Contains(number, StringComparison.Ordinal)).Select(m => m.Message.Subject + "\n" + m.Message.TextBody)
+                .FirstOrDefault(t => t.Contains(word, StringComparison.Ordinal))) is not null);
+            return text!;
+        }
+        // Einzelansicht und Abholseite lesen dieselbe Angabe, bereit wie abgeholt.
+        async Task ShownAsync(string id, ReleaseForm expected)
+        {
+            var paul = await gate.AsAsync("paul");
+            foreach (var state in new[] { "available", "collected" })
+            {
+                await gate.Shipments.ForceAsync(id, "state", state);
+                Assert.Equal(expected, (await gate.Server.Get<ShipmentService>().PickupAsync(paul, new ListQuery())).Items.Single(s => s.Id == id).Release);
+                Assert.Equal(expected, (await gate.Server.Get<ShipmentService>().DetailAsync(paul, id)).Release);
+            }
+        }
+        async Task<string> PackageAsync(string id)
+        {
+            using var package = new MemoryStream();
+            await gate.Server.Get<PackageService>().WriteAsync((await gate.CheckAsync(id)).Require(), package);
+            using var zip = new System.IO.Compression.ZipArchive(package);
+            using var slip = new StreamReader(zip.GetEntry("slip.html")!.Open());
+            var file = Path.Combine(gate.Server.Options.DataFolder, id + ".zip");
+            await File.WriteAllBytesAsync(file, package.ToArray());
+            using var console = new StringWriter();
+            PackageSummary.Write(await new PackageReaderCheck().CheckAsync(file, null, default), gate.Server.Get<ITexts>(), false, console);
+            return await slip.ReadToEndAsync() + console;
+        }
+
+        // Ausnahme: ivo gibt weiter, frank gibt frei
+        gate.Inspections.Judge = f => f.Name == "x.bin" ? Verdict.Unchecked : Verdict.Allowed;
+        var held = await gate.SendAsync(("a.csv", "1"), ("x.bin", "2"));
+        var waiting = await gate.Approvals.ExceptAsync(await gate.AsAsync("ivo"), held.Id, new DecisionInput(held.Version, "Vom Hersteller"));
+        var asked = await MailAsync("frank", held.Number, "Freigabe");
+        Assert.Contains("x.bin", asked, StringComparison.Ordinal);
+        Assert.DoesNotContain("a.csv", asked, StringComparison.Ordinal);
+        Assert.DoesNotContain("ist geprüft", asked, StringComparison.Ordinal);
+        await gate.Approvals.ApproveAsync(await gate.AsAsync("frank"), held.Id, new DecisionInput(waiting.Version));
+        foreach (var (to, text) in new[] { ("paul", await MailAsync("paul", held.Number, "bereit")), ("lena", await MailAsync("lena", held.Number, "bereit")), ("Paket", await PackageAsync(held.Id)) })
+        {
+            Assert.True(text.Contains("Nicht alles darin ließ sich prüfen", StringComparison.Ordinal), to + ": " + text);
+            Assert.Contains("x.bin", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("geprüft und freigegeben", text, StringComparison.OrdinalIgnoreCase);
+        }
+
+        await ShownAsync(held.Id, ReleaseForm.Exception);
+
+        // Notfreigabe: geprüft, aber niemand hat freigegeben
+        gate.Inspections.Judge = _ => Verdict.Allowed;
+        var urgent = await gate.SendAsync();
+        await gate.Approvals.EmergencyAsync(await gate.AsAsync("nora"), urgent.Id, new DecisionInput(urgent.Version, "Linie steht"), new ReauthenticationProof(WindfangFixture.Password, null));
+        foreach (var text in new[] { await MailAsync("paul", urgent.Number, "bereit"), await MailAsync("lena", urgent.Number, "bereit"), await PackageAsync(urgent.Id) })
+        {
+            Assert.Contains("Notfreigabe", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("geprüft und freigegeben", text, StringComparison.OrdinalIgnoreCase);
+        }
+
+        await ShownAsync(urgent.Id, ReleaseForm.Emergency);
+
+        // Automatisch: Es fiel nichts auf, und die Strecke verlangt dann keine Freigabe
+        gate.Server.Get<FakeRoutes>().Change(gate.Route.Id, r => r with { Approval = RouteApproval.WhenNotice });
+        var automatic = await gate.SendAsync();
+        foreach (var text in new[] { await MailAsync("paul", automatic.Number, "bereit"), await MailAsync("lena", automatic.Number, "bereit"), await PackageAsync(automatic.Id) })
+        {
+            Assert.Contains("keine Freigabe", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("freigegeben", text, StringComparison.OrdinalIgnoreCase);
+        }
+
+        await ShownAsync(automatic.Id, ReleaseForm.Automatic);
+        // Sagt eine spätere Prüfung an Abgeholtem etwas anderes, deckt die alte Freigabe das nicht.
+        await gate.Server.Db.WriteAsync(tx => tx.ExecuteAsync("UPDATE shipment_files SET verdict = 'unchecked' WHERE shipment_id = @Id", new { automatic.Id }));
+        await ShownAsync(automatic.Id, ReleaseForm.Outdated);
+
+        // Und wo beides stimmt, darf es auch dastehen
+        gate.Server.Get<FakeRoutes>().Change(gate.Route.Id, r => r with { Approval = RouteApproval.Always });
+        var normal = await gate.SendAsync();
+        await gate.Approvals.ApproveAsync(await gate.AsAsync("frank"), normal.Id, new DecisionInput(normal.Version));
+        foreach (var text in new[] { await MailAsync("paul", normal.Number, "bereit"), await MailAsync("lena", normal.Number, "bereit"), await PackageAsync(normal.Id) }) Assert.Contains("geprüft und freigegeben", text, StringComparison.OrdinalIgnoreCase);
+        await ShownAsync(normal.Id, ReleaseForm.Approved);
+    }
+
+    /// <summary>Hat ein Programm abgeholt, weiß der Server nicht, wer mit den Dateien arbeitet: Dann erfahren es alle, die an der Strecke abholen dürfen.</summary>
+    [Fact]
+    public async Task A_late_finding_reaches_the_people_behind_a_program()
+    {
+        await using var gate = await Gate.OpenAsync();
+        await MailServerAsync(gate);
+        var collector = await gate.Server.BuiltInRoleAsync(BuiltInRoles.Collector);
+        var client = await gate.Server.Get<ApiClientService>().CreateAsync(gate.Server.System, new ApiClientInput { Name = "Zeitplan", Side = Side.Plant, RoleIds = new Optional<IReadOnlyList<string>>([collector], true) });
+        async Task<string> LateAsync(IAccess by)
+        {
+            var sent = await gate.SendAsync();
+            await gate.Approvals.ApproveAsync(await gate.AsAsync("frank"), sent.Id, new DecisionInput(sent.Version));
+            await gate.Server.Db.WriteAsync(async tx => await gate.Shipments.BeginAsync(tx, (await gate.Server.Get<IReleaseGate>().CheckAsync(tx, by, sent.Id)).Require(), PickupForm.Files));
+            await gate.Server.Db.WriteAsync(tx => gate.Shipments.MoveAsync(tx, sent.Id, ShipmentState.Available, ShipmentState.Rejected, Actor.System(), new ShipmentReason("shipments.reason.blocked")));
+            return string.Join("; ", (await MailsAsync(gate)).Where(m => m.StartsWith("lateFinding", StringComparison.Ordinal) && m.Contains(" @plant #/sendungen/" + sent.Id, StringComparison.Ordinal)).Select(m => m.Split('@')[0].Trim()));
+        }
+        Assert.Contains("lateFinding: nora, paul", await LateAsync((await gate.Server.Get<IAccessFactory>().ForApiClientAsync(client.Client.Id))!), StringComparison.Ordinal);
+        Assert.DoesNotContain("nora", await LateAsync(await gate.AsAsync("paul")), StringComparison.Ordinal); // wer selbst abgeholt hat, ist bekannt
     }
 
     /// <summary>Lag etwas ohne menschliche Freigabe bereit und bemerkt eine spätere Prüfung doch etwas, wartet es auf jemanden, statt unabholbar bereitzuliegen.</summary>

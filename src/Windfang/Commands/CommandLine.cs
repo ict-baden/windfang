@@ -152,11 +152,7 @@ internal static class CommandLine
         }
         catch (ApiException ex)
         {
-            Console.Error.WriteLine(ex.Message);
-            foreach (var (field, errors) in ex.Fields ?? new Dictionary<string, IReadOnlyList<FieldError>>())
-            {
-                foreach (var error in errors) Console.Error.WriteLine($"  {field}: {error.Key} {string.Join(", ", (error.Args ?? new Dictionary<string, object?>()).Select(a => $"{a.Key}={a.Value}"))}");
-            }
+            Console.Error.WriteLine(Explain(ex));
             return 1;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -164,6 +160,16 @@ internal static class CommandLine
             Console.Error.WriteLine(ex.Message);
             return 1;
         }
+    }
+
+    /// <summary>Ein Fehler der Module als Satz statt als Textschlüssel, mit seinem Code; darunter je Feld, was nicht passt.</summary>
+    private static string Explain(ApiException problem)
+    {
+        var texts = ConsoleTexts();
+        var fields = (problem.Fields ?? new Dictionary<string, IReadOnlyList<FieldError>>()).SelectMany(f => f.Value.Select(e => $"  {f.Key}: {TextArgs.Get(texts, "de", e.Key, e.Args)}")).ToList();
+        // „Bitte die markierten Eingaben prüfen“ hilft an einer Konsole nicht: Dort steht nichts markiert.
+        var first = problem.Code == CommonErrors.Invalid.Code && fields.Count > 0 ? $"Eine Angabe passt nicht ({problem.Code}):" : $"{TextArgs.Get(texts, "de", problem.Key, problem.Args)} ({problem.Code})";
+        return string.Join(Environment.NewLine, [first, .. fields]);
     }
 
     /// <summary>
@@ -175,7 +181,7 @@ internal static class CommandLine
         if (!OperatingSystem.IsWindows() || !WindowsServiceHelpers.IsWindowsService()) return false;
         try
         {
-            System.Diagnostics.EventLog.WriteEntry(ServerHost.ServiceName, exception is ConfigurationException or ApiException ? exception.Message : exception.ToString(), System.Diagnostics.EventLogEntryType.Error);
+            System.Diagnostics.EventLog.WriteEntry(ServerHost.ServiceName, exception is ApiException problem ? Explain(problem) : exception is ConfigurationException ? exception.Message : exception.ToString(), System.Diagnostics.EventLogEntryType.Error);
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or InvalidOperationException or System.ComponentModel.Win32Exception or ArgumentException)
         {
@@ -256,7 +262,7 @@ internal static class CommandLine
             {
                 throw new ConfigurationException($"Die Adresse ist schon belegt ({string.Join(", ", Sides.All.SelectMany(options.UrlsOf))}). Läuft der Server bereits? Andere Adressen mit --urls, --office-urls und --plant-urls.");
             }
-            Announce(app, options);
+            Announce(app, options, temporary is null);
             await app.WaitForShutdownAsync();
             return 0;
         }
@@ -271,7 +277,10 @@ internal static class CommandLine
         ? ProductInfo.MatchLanguage(System.Globalization.CultureInfo.CurrentUICulture.Name) ?? "en"
         : ProductInfo.MatchLanguage(wanted) ?? throw new UsageException($"Die Sprache „{wanted}“ gibt es nicht. Möglich sind {string.Join(", ", ProductInfo.Languages)}.");
 
-    private static void Announce(WebApplication app, WindfangOptions options)
+    /// <param name="app">Laufender Server.</param>
+    /// <param name="options">Einstellungen.</param>
+    /// <param name="stays">Der Datenordner bleibt nach dem Ende liegen; nur einen selbst angelegten löscht die Demo.</param>
+    private static void Announce(WebApplication app, WindfangOptions options, bool stays)
     {
         var listeners = app.Services.GetRequiredService<Listeners>();
         var addresses = listeners.Addresses(Side.Management);
@@ -284,7 +293,7 @@ internal static class CommandLine
             string Name(Side side) => texts.Get(options.DemoLanguage, "ui.side." + EnumText.Of(side));
             Console.WriteLine($"""
 
-                Demo   {demo["console.stop"]}
+                Demo   {(stays ? demo.Get("console.keep", ("folder", options.DataFolder)) : demo["console.stop"])}
                 {string.Join(Environment.NewLine, Sides.All.Where(s => listeners.Addresses(s).Count > 0).Select(s => $"  {listeners.Addresses(s)[0]}   {Name(s)}"))}
                 {demo.Get("console.accounts", ("password", DemoAccounts.Password))}
                 {string.Join(Environment.NewLine, DemoAccounts.All.Select(a => $"  {a.UserName,-8} {texts.Get(options.DemoLanguage, "security.role." + a.Role)} ({string.Join(", ", a.Sides.Select(Name))})"))}
@@ -427,7 +436,7 @@ internal static class CommandLine
         {
             throw new ConfigurationException(PackageSummary.Explain(ConsoleTexts(), ex));
         }
-        PackageSummary.Write(package, fingerprint is not null, Console.Out);
+        PackageSummary.Write(package, ConsoleTexts(), fingerprint is not null, Console.Out);
         return 0;
     }
 

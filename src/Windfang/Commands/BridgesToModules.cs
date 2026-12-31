@@ -18,13 +18,14 @@ internal sealed class PackageReaderCheck : IPackageCheck
         return new CheckedPackage
         {
             Number = manifest.Shipment.Number, Subject = manifest.Shipment.Subject, Purpose = manifest.Shipment.Purpose, Route = manifest.Shipment.Route.Name, Sender = manifest.Shipment.Sender.Name,
-            Decisions = [.. manifest.Decisions.Select(Describe)], CreatedAt = manifest.CreatedAt, Server = manifest.Server.Name, Fingerprint = signer,
+            Release = manifest.Release, Decisions = [.. manifest.Decisions.Select(Describe)], CreatedAt = manifest.CreatedAt, Server = manifest.Server.Name, Fingerprint = signer,
             Files = [.. manifest.Files.Select(f => new CheckedFile(f.Name, f.Size, f.Sha256, f is { Check.Complete: true, Verdict: not (null or IctBaden.Inspection.Verdict.Unchecked) }))],
         };
     }
 
     private static string Describe(PackageDecision decision)
     {
+        if (decision is { Kind: DecisionKind.Approved, Person.Kind: ActorKind.System }) return $"Ohne Freigabe weitergegeben, weil bei der Prüfung nichts aufgefallen ist, {decision.At.ToLocalTime():yyyy-MM-dd HH:mm}";
         var what = decision.Kind switch
         {
             DecisionKind.Approved => "Freigegeben", DecisionKind.Declined => "Abgelehnt", DecisionKind.Exception => "Mit Ausnahme weitergegeben", DecisionKind.Emergency => "Notfreigabe", _ => "Notfreigabe zur Kenntnis genommen",

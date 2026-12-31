@@ -3,6 +3,7 @@
 
 import { t, api, button, errorNotice, fmt, h, icon, isAbort, loading, notice, replace, seg, sideName, store } from '../kit.js';
 import { decisionText, findingText, statements, typeName, vendorState } from './approval-statements.js';
+import { releaseOf } from './shipments-words.js';
 
 /** Eine Zeile aus Beschriftung und Wert; leere entfallen. */
 const row = (label, value) => (value ? [h('dt', {}, t(label)), h('dd', {}, value)] : null);
@@ -24,11 +25,13 @@ function pickupText(p) {
 /** Das Blatt selbst. */
 export function slipSheet(e, identity) {
   const facts = statements(e);
+  const release = releaseOf(e);
   const timed = (at, text, reason) => h('li', {}, h('time', { datetime: at }, fmt.dateTimeShort(at)), h('div', {}, text, reason ? h('p', { class: 'slip-reason' }, t('slip.reason', { reason })) : null));
   return h('article', { class: 'slip' },
     h('header', { class: 'slip-head' }, h('div', {}, h('p', { class: 'slip-kind' }, t('slip.title')), h('h1', {}, e.number), h('p', { class: 'slip-subject' }, e.subject)),
       h('p', { class: 'slip-way' }, h('span', {}, sideName(e.from)), icon('arrowRight', { size: 18 }), h('span', {}, sideName(e.to)))),
     h('p', { class: ['slip-state', 'slip-state-' + e.state] }, t('slip.state.' + e.state)),
+    release ? h('p', { class: 'slip-release' }, release.text) : null,
     h('dl', { class: 'slip-data' }, row('slip.field.route', e.route.name), row('slip.field.sender', e.sender.name), row('slip.field.purpose', e.purpose), row('slip.field.submitted', e.submittedAt && fmt.dateTimeShort(e.submittedAt)),
       row('slip.field.expires', e.state === 'available' && e.expiresAt && fmt.dateTimeShort(e.expiresAt))),
     h('h2', {}, t('slip.files', { count: e.files.length })), h('ol', { class: 'slip-files' }, e.files.map(fileRow)),

@@ -34,9 +34,10 @@ internal static class PackageSummary
 
     /// <summary>Schreibt es auf die Konsole.</summary>
     /// <param name="package">Geprüftes Paket.</param>
+    /// <param name="texts">Texte der Oberfläche; die Konsole spricht Deutsch.</param>
     /// <param name="expected">Der Fingerabdruck war vorgegeben und stimmt.</param>
     /// <param name="output">Ausgabe.</param>
-    public static void Write(CheckedPackage package, bool expected, TextWriter output)
+    public static void Write(CheckedPackage package, ITexts texts, bool expected, TextWriter output)
     {
         output.WriteLine($"""
             In Ordnung: Das Paket ist vollständig und seit dem Signieren unverändert.
@@ -45,6 +46,7 @@ internal static class PackageSummary
             Zweck:          {ConsoleText.Clean(package.Purpose)}
             Strecke:        {ConsoleText.Clean(package.Route)}
             Abgegeben von:  {ConsoleText.Clean(package.Sender)}
+            Durchgang:      {texts.Get("de", Core.Approval.ReleaseForms.TextOf(package.Release))}
             """);
         foreach (var decision in package.Decisions) output.WriteLine($"Entscheidung:   {ConsoleText.Clean(decision, 500)}");
         output.WriteLine($"""
@@ -53,7 +55,7 @@ internal static class PackageSummary
 
             {ConsoleText.Amount(package.Files.Count, package.Files.Sum(f => f.Size))}:
             """);
-        foreach (var file in package.Files) output.WriteLine($"  {file.Sha256}  {ConsoleText.Clean(file.Name, 255)}{(file.Checked ? "" : "  (nicht vollständig geprüft, mit Ausnahme weitergegeben)")}");
+        foreach (var file in package.Files) output.WriteLine($"  {file.Sha256}  {ConsoleText.Clean(file.Name, 255)}{(file.Checked ? "" : "  (ließ sich nicht vollständig prüfen)")}");
         output.WriteLine();
         if (!expected) output.WriteLine("Wem der Fingerabdruck gehört, kann nur ein Vergleich zeigen: Er steht auf jedem Begleitzettel des absendenden Servers. Einmal verglichen, prüft --fingerprint ihn künftig mit.");
         output.WriteLine("Das sagt, woher die Dateien kommen und dass niemand sie verändert hat. Ob sie harmlos sind, beweist es nicht.");
