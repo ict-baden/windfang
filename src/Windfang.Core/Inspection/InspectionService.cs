@@ -92,7 +92,7 @@ internal sealed class InspectionService(Db db, IRoutes routes, Audit.IAuditLog a
         var files = await Shipments.FilesAsync(session, shipmentId);
         if (files.Count == 0 || runs.Count != files.Count || !files.All(f => runs.Any(r => r.ShipmentFileId == f.Id))) return false;
         if (runs.Any(r => r.StateValue != InspectionState.Done || r.VerdictValue is null or Verdict.Blocked)) return false;
-        var required = Required(await ScannerState.LoadAsync(session));
+        var required = Required(await ScannerState.LoadAsync(session, clock));
         if (required.Count == 0) return false;
         var scans = await ScansAsync(session, runs.Select(r => r.Id));
         return runs.All(r => IsCurrent(r, scans[r.Id], required));
@@ -116,13 +116,13 @@ internal sealed class InspectionService(Db db, IRoutes routes, Audit.IAuditLog a
     public async Task<IReadOnlyList<ScannerInfo>> ScannersAsync(DbSession session)
     {
         var now = clock.Now;
-        return [.. (await ScannerState.LoadAsync(session)).Select(s => s.ToInfo(now))];
+        return [.. (await ScannerState.LoadAsync(session, clock)).Select(s => s.ToInfo(now))];
     }
 
     public async Task<bool> IsReadyAsync(DbSession session)
     {
         var now = clock.Now;
-        var required = Required(await ScannerState.LoadAsync(session));
+        var required = Required(await ScannerState.LoadAsync(session, clock));
         return required.Count > 0 && required.TrueForAll(s => s.IsReady(now));
     }
 

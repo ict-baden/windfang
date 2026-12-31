@@ -15,7 +15,7 @@ internal sealed class CheckedScanner(ScannerEngine engine, ScannerSettings setti
     /// <summary>Weiter in der Zukunft darf ein Signaturdatum nicht liegen: ein Tag für die fehlende Zeitzone, einer für ungenaue Uhren.</summary>
     private static readonly TimeSpan FutureTolerance = TimeSpan.FromDays(2);
 
-    private readonly SemaphoreSlim _slots = new(engine.Parallel), _checking = new(1), _asking = new(1);
+    private readonly SemaphoreSlim _slots = new(engine.Parallel), _large = new(1), _checking = new(1), _asking = new(1);
     private volatile ScannerCheck? _check;
     private ScannerStatus? _status;
     private long _statusAt;
@@ -66,10 +66,12 @@ internal sealed class CheckedScanner(ScannerEngine engine, ScannerSettings setti
         }
     }
 
-    public async Task<ScanResult> ScanAsync(IInspectionSource content, CancellationToken ct)
+    public Task<ScanResult> ScanAsync(IInspectionSource content, CancellationToken ct) => InTurnAsync(content, () => ExamineAsync(content, ct), ct);
+
+    private async Task<ScanResult> ExamineAsync(IInspectionSource content, CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
-        // Vor der Prüfung abgefragt: Wechseln die Signaturen währenddessen, gilt der ältere Stand
+        // Vor der Prüfung abgefragt, aber erst, wenn sie an der Reihe ist: Wechseln die Signaturen währenddessen, gilt der ältere Stand
         var status = await StatusAsync(ct);
         if (!status.Ready) return Unchecked(status.Reason ?? ScannerReasons.Failed);
         try
@@ -82,7 +84,7 @@ internal sealed class CheckedScanner(ScannerEngine engine, ScannerSettings setti
             ct.ThrowIfCancellationRequested();
             return Unchecked(ScannerReasons.SourceFailed);
         }
-        var result = await SlottedAsync(content, ct);
+        var result = await engine.ScanAsync(content, ct);
         return result with { EngineVersion = status.EngineVersion, SignaturesAt = status.SignaturesAt, SignatureStamp = status.SignatureStamp };
 
         ScanResult Unchecked(string reason) => ScannerEngine.Result(Id, ScanAnswer.Unchecked(reason), status, Stopwatch.GetElapsedTime(started));
@@ -133,16 +135,30 @@ internal sealed class CheckedScanner(ScannerEngine engine, ScannerSettings setti
         }
     }
 
-    private async Task<ScanResult> SlottedAsync(IInspectionSource content, CancellationToken ct)
+    private Task<ScanResult> ProbeAsync(IInspectionSource content, CancellationToken ct) => InTurnAsync(content, () => engine.ScanAsync(content, ct), ct);
+
+    /// <summary>
+    /// Wartet auf einen der gleichzeitigen Plätze. Von den großen Dateien hat höchstens eine einen: Die übrigen stellen sich vorher an und belegen so keinen Platz, den Kleines brauchen kann.
+    /// </summary>
+    private async Task<ScanResult> InTurnAsync(IInspectionSource content, Func<Task<ScanResult>> scan, CancellationToken ct)
     {
-        await _slots.WaitAsync(ct);
+        var large = content.Length >= settings.LargeBytes;
+        if (large) await _large.WaitAsync(ct);
         try
         {
-            return await engine.ScanAsync(content, ct);
+            await _slots.WaitAsync(ct);
+            try
+            {
+                return await scan();
+            }
+            finally
+            {
+                _slots.Release();
+            }
         }
         finally
         {
-            _slots.Release();
+            if (large) _large.Release();
         }
     }
 
@@ -163,6 +179,6 @@ internal sealed class CheckedScanner(ScannerEngine engine, ScannerSettings setti
             return await owner.AskAsync(ct);
         }
 
-        public Task<ScanResult> ScanAsync(IInspectionSource content, CancellationToken ct) => owner.SlottedAsync(content, ct);
+        public Task<ScanResult> ScanAsync(IInspectionSource content, CancellationToken ct) => owner.ProbeAsync(content, ct);
     }
 }

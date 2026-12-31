@@ -304,7 +304,8 @@ internal sealed class ScannerPool(Db db, IScannerFactory factory, IEventHub even
             changed = false;
             // Hält gleichzeitige Vermerke auseinander; ist der Scanner inzwischen gelöscht oder umgestellt, gehört das Ergebnis niemandem mehr
             if (await tx.ExecuteAsync("UPDATE scanners SET version = version WHERE id = @id AND settings = @Settings", new { id, entry.Row.Settings }) == 0) return;
-            var last = await tx.FirstAsync<CheckRow>("SELECT * FROM scanner_checks WHERE scanner_id = @id ORDER BY at DESC, id DESC LIMIT 1", new { id });
+            await ScannerChecks.ForgetFutureAsync(tx, clock, id);
+            var last = await ScannerChecks.LatestAsync(tx, clock, id, "1 = 1");
             var now = clock.Now;
             var same = last is not null && last.Ready == status.Ready && last.Reason == status.Reason && last.Engine == status.EngineVersion && last.SignatureStamp == status.SignatureStamp
                 && last.SignaturesAt?.ToUnixTimeMilliseconds() == status.SignaturesAt?.ToUnixTimeMilliseconds();

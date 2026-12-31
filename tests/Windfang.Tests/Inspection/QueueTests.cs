@@ -45,6 +45,35 @@ public sealed class QueueTests
         Assert.Equal(["viel", "wenig", "zwei", "viel", "zwei", "viel", "viel"], inspector.Seen.Select(n => n[..^4].TrimEnd('1', '2', '3', '4')));
     }
 
+    /// <summary>Große warten am Scanner aufeinander. Belegten sie dabei alle Plätze, stünde auch alles Kleine, sogar vom selben Absender.</summary>
+    [DbTheory]
+    public async Task Large_files_leave_places_for_small_ones(DatabaseKind kind)
+    {
+        var inspector = new SteppedInspector();
+        await using var s = await InspectionServer.StartQueueAsync(kind, inspector, InspectionServer.Quick with { Slots = 4, LargeBytes = 1000 });
+        await SubmitAsync(1, [.. Enumerable.Range(1, 8).Select(i => ($"gross{i}.txt", 1000))]);
+        await InspectionServer.WaitAsync(() => Task.FromResult(inspector.Seen.Count >= 2), () => "Die ersten Prüfungen begannen nicht.");
+        await SubmitAsync(2, ("klein1.txt", 999), ("klein2.txt", 10));
+
+        await InspectionServer.WaitAsync(() => Task.FromResult(inspector.Seen.Count(n => n.StartsWith("klein", StringComparison.Ordinal)) == 2), () => "Kleines wartet auf Großes.");
+        Assert.Equal(2, inspector.Seen.Count(n => n.StartsWith("gross", StringComparison.Ordinal)));
+        inspector.Go.Release(100);
+        await InspectionServer.WaitAsync(() => Task.FromResult(inspector.Seen.Count == 10), () => "Es fehlen Prüfungen.");
+
+        // Der Nachbau der Sendungen schreibt keine Zeilen; die Warteschlange liest daraus die Größe
+        async Task SubmitAsync(int number, params (string Name, int Size)[] files)
+        {
+            var shipment = s.Shipments.Put(s.Route.Id, ShipmentState.Checking, Actor.System().ToRef(), [.. files.Select(f => (f.Name, new byte[f.Size]))]);
+            await s.Server.Db.WriteAsync(async tx =>
+            {
+                await tx.ExecuteAsync("INSERT INTO shipments (id, number, route_id, sender_id, sender, subject, purpose, state, state_since, created_at, version) VALUES (@Id, @number, @RouteId, 'lena', '', '', '', 'checking', 0, 0, 1)", new { shipment.Id, number, shipment.RouteId });
+                foreach (var file in await s.Shipments.FilesAsync(tx, shipment.Id))
+                    await tx.ExecuteAsync("INSERT INTO shipment_files (id, shipment_id, position, blob_id, name, size) VALUES (@Id, @shipment, @Position, @BlobId, @Name, @Size)", new { file.Id, shipment = shipment.Id, file.Position, file.BlobId, file.Name, file.Size });
+                await s.Server.Get<IInspections>().EnqueueAsync(tx, shipment.Id, InspectionCause.Submitted);
+            });
+        }
+    }
+
     [DbTheory]
     public async Task A_file_that_always_runs_out_of_time_is_not_tried_for_ever(DatabaseKind kind)
     {

@@ -137,8 +137,8 @@ internal sealed class SignInService(
             await ConfirmPasswordAsync(access, userId, side, proof.Password ?? "", ct);
             return;
         }
-        var used = await db.WriteAsync(tx => tx.ExecuteAsync("DELETE FROM security_confirmations WHERE id = @id AND user_id = @userId AND side = @side AND expires_at > @now",
-            new { id = SecretKeys.Hash(token), userId, side = EnumText.Of(side), now = clock.UnixMs }), ct);
+        var used = await db.WriteAsync(tx => tx.ExecuteAsync("DELETE FROM security_confirmations WHERE id = @id AND user_id = @userId AND side = @side AND expires_at > @now AND expires_at <= @latest",
+            new { id = SecretKeys.Hash(token), userId, side = EnumText.Of(side), now = clock.UnixMs, latest = clock.Ahead + ConfirmationTime }), ct);
         if (used != 1) throw SecurityErrors.InvalidCredentials.Error();
     }
 

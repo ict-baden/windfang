@@ -19,17 +19,36 @@ services:
 
   clamav:
     image: clamav/clamav:1.4
+    # clamd ist der Hauptprozess: Endet er, etwa weil der Speicher nicht reichte, startet der Container neu. Ohne diese Zeile hielte ihn das Startskript
+    # des Abbilds scheinbar am Laufen, und niemand prüfte mehr etwas.
+    command: ["clamd", "--foreground"]
     restart: unless-stopped
     depends_on:
       clamav-signatures:
         condition: service_completed_successfully
-    # „scanner“ hat keinen Weg nach außen und keinen anderen Teilnehmer: clamd kennt keine Anmeldung. „signatures“ ist nur für die Updates da.
-    networks: [scanner, signatures]
+    # „scanner“ hat keinen Weg nach außen und keinen anderen Teilnehmer: clamd kennt keine Anmeldung.
+    networks: [scanner]
     volumes:
       # Pfad ab dem Ordner der ersten Datei, also packaging/
       - ./clamav/clamd.conf:/etc/clamav/clamd.conf:ro
       - signaturen:/var/lib/clamav
-    mem_limit: 4g
+    # Gemessen bis 4,0 GB: 1 GB Grundbedarf, bis 2,3 GB für ein großes Archiv, dazu kleinere Dateien und neue Signaturen, die neben den alten laden.
+    # Mit 4 GB beendet das Betriebssystem clamd in diesem Fall.
+    mem_limit: 6g
+
+  # Holt mehrmals am Tag neue Signaturen; clamd bemerkt sie innerhalb von zehn Minuten.
+  clamav-updates:
+    image: clamav/clamav:1.4
+    command: ["freshclam", "--daemon", "--foreground", "--stdout", "--checks=4"]
+    restart: unless-stopped
+    depends_on:
+      clamav-signatures:
+        condition: service_completed_successfully
+    networks: [signatures]
+    volumes:
+      - signaturen:/var/lib/clamav
+    healthcheck:
+      disable: true # die Prüfung des Abbilds fragt nach clamd, und der läuft hier nicht
 
 networks:
   scanner:

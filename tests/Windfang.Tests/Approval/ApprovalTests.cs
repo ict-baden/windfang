@@ -243,6 +243,20 @@ public sealed class ApprovalTests
         Assert.Equal(ShipmentState.Available, (await gate.Shipments.NowAsync(sent.Id)).State);
     }
 
+    /// <summary>Welche Entscheidung die letzte ist, hängt nicht an der Uhr: Eine Notfreigabe von „übermorgen“ lässt sich heute zur Kenntnis nehmen.</summary>
+    [Fact]
+    public async Task An_emergency_release_with_a_later_date_can_be_acknowledged()
+    {
+        await using var gate = await Gate.OpenAsync(route: r => r with { EmergencyAllowed = true });
+        var sent = await gate.SendAsync();
+        gate.Server.Time.Advance(TimeSpan.FromDays(2));
+        await gate.Approvals.EmergencyAsync(await gate.AsAsync("nora"), sent.Id, new DecisionInput(sent.Version, "Linie steht"), new ReauthenticationProof(WindfangFixture.Password, null));
+        gate.Server.Time.Advance(TimeSpan.FromDays(-2));
+        await gate.Approvals.AcknowledgeAsync(await gate.AsAsync("frank"), sent.Id, new DecisionInput(0, "Gesehen"));
+        Assert.Equal([DecisionKind.Emergency, DecisionKind.Acknowledged], (await gate.DecisionsAsync(sent.Id)).Select(d => d.Kind));
+        Assert.DoesNotContain(await gate.Server.Get<NoticeService>().GetAsync(new NoticeContext(gate.Server.System, false)), n => n.Key == "approval.notice.emergency");
+    }
+
     [DbTheory]
     public async Task A_route_that_asks_only_on_remarks_skips_nothing_else(DatabaseKind kind)
     {

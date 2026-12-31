@@ -42,6 +42,9 @@ public sealed record InspectionTimes
 
     /// <summary>Abstände der Versuche nach technischen Gründen; der letzte gilt weiter.</summary>
     public IReadOnlyList<TimeSpan> Retries { get; init; } = [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromHours(1), TimeSpan.FromHours(3), TimeSpan.FromHours(6)];
+
+    /// <summary>Ab dieser Größe wartet eine Datei am Scanner, bis keine andere so große mehr läuft (<see cref="ScannerSettings.LargeBytes"/>). Deshalb bekommen solche nur die Hälfte der Plätze.</summary>
+    public long LargeBytes { get; init; } = ScannerSettings.DefaultLargeBytes;
 }
 
 /// <summary>Einstellungen eines Scanners, wie die Verwaltung sie zeigt und ändert.</summary>
@@ -239,6 +242,28 @@ internal sealed record CheckRow
     public string? Steps { get; set; }
 }
 
+/// <summary>
+/// Die einzige Stelle, die sagt, was die Datenbank zuletzt von einem Scanner weiß. Zeilen aus der Zukunft zählen nie: Sie entstanden, als die Uhr des Servers vorging, und blieben sonst die
+/// neuesten, bis ihr Datum erreicht ist. Ein ausgefallener Scanner sähe so lange bereit aus und alte Signaturen aktuell.
+/// </summary>
+internal static class ScannerChecks
+{
+    /// <summary>Die neueste Zeile je Scanner, auf die <paramref name="condition"/> zutrifft (Alias <c>x</c>).</summary>
+    public static async Task<Dictionary<string, CheckRow>> LatestAsync(DbSession session, Clock clock, string condition) => (await session.QueryAsync<CheckRow>(
+        $"SELECT c.* FROM scanners s JOIN scanner_checks c ON c.id = {Newest("s.id", condition)}", new { ahead = clock.Ahead })).ToDictionary(c => c.ScannerId, StringComparer.Ordinal);
+
+    /// <summary>Die neueste Zeile eines Scanners.</summary>
+    public static Task<CheckRow?> LatestAsync(DbSession session, Clock clock, string scannerId, string condition) =>
+        session.FirstAsync<CheckRow>($"SELECT c.* FROM scanner_checks c WHERE c.id = {Newest("@scannerId", condition)}", new { scannerId, ahead = clock.Ahead });
+
+    /// <summary>Vergisst Zeilen aus der Zukunft. Jeder Vermerk beginnt damit, sonst gälten sie wieder, sobald ihr Datum da ist.</summary>
+    public static Task ForgetFutureAsync(DbTx tx, Clock clock, string scannerId) =>
+        tx.ExecuteAsync("DELETE FROM scanner_checks WHERE scanner_id = @scannerId AND at > @ahead", new { scannerId, ahead = clock.Ahead });
+
+    private static string Newest(string scanner, string condition) =>
+        $"(SELECT x.id FROM scanner_checks x WHERE x.scanner_id = {scanner} AND x.at <= @ahead AND {condition} ORDER BY x.at DESC, x.id DESC LIMIT 1)";
+}
+
 /// <summary>Ein Scanner mit dem, was die Datenbank zuletzt von ihm weiß. Alle Aussagen „bereit“ und „aktuell“ entstehen hier, auch für die Befehlszeile und andere Knoten.</summary>
 internal sealed record ScannerState(ScannerRow Row, CheckRow? Last, CheckRow? Good, CheckRow? Test, DateTimeOffset? StampSince)
 {
@@ -268,7 +293,7 @@ internal sealed record ScannerState(ScannerRow Row, CheckRow? Last, CheckRow? Go
         if (Good is null || now - Good.At > Known) return false;
         if (Good.SignaturesAt is { } at && now - at >= TimeSpan.FromDays(Config.MaxDays)) return false;
         // Wer seinen Stand nicht verrät, prüft täglich neu
-        return Good.SignatureStamp is null ? stamp is null && now - scannedAt < Known : stamp == Good.SignatureStamp;
+        return Good.SignatureStamp is null ? stamp is null && now - scannedAt < Known && scannedAt <= now.AddMinutes(5) : stamp == Good.SignatureStamp;
     }
 
     /// <summary>Warnungen, mit denen er weiterarbeitet, als Kennungen aus <see cref="ScannerWarnings"/>.</summary>
@@ -293,11 +318,11 @@ internal sealed record ScannerState(ScannerRow Row, CheckRow? Last, CheckRow? Go
         SignaturesAt = (Last?.SignaturesAt is null ? Good : Last)?.SignaturesAt, CheckedAt = Last?.At,
     };
 
-    public static async Task<IReadOnlyList<ScannerState>> LoadAsync(DbSession session, string? id = null)
+    public static async Task<IReadOnlyList<ScannerState>> LoadAsync(DbSession session, Clock clock, string? id = null)
     {
         var rows = await session.QueryAsync<ScannerRow>(id is null ? "SELECT * FROM scanners ORDER BY name_key, id" : "SELECT * FROM scanners WHERE id = @id", new { id });
         if (rows.Count == 0) return [];
-        var (last, good, test) = (await LatestAsync("1 = 1"), await LatestAsync("x.ready = 1"), await LatestAsync("x.self_test IS NOT NULL"));
+        var (last, good, test) = (await ScannerChecks.LatestAsync(session, clock, "1 = 1"), await ScannerChecks.LatestAsync(session, clock, "x.ready = 1"), await ScannerChecks.LatestAsync(session, clock, "x.self_test IS NOT NULL"));
         var result = new List<ScannerState>();
         foreach (var row in rows)
         {
@@ -308,8 +333,5 @@ internal sealed record ScannerState(ScannerRow Row, CheckRow? Last, CheckRow? Go
             result.Add(new ScannerState(row, last.GetValueOrDefault(row.Id), known, test.GetValueOrDefault(row.Id), since));
         }
         return result;
-
-        async Task<Dictionary<string, CheckRow>> LatestAsync(string condition) => (await session.QueryAsync<CheckRow>(
-            $"SELECT c.* FROM scanners s JOIN scanner_checks c ON c.id = (SELECT x.id FROM scanner_checks x WHERE x.scanner_id = s.id AND {condition} ORDER BY x.at DESC, x.id DESC LIMIT 1)")).ToDictionary(c => c.ScannerId, StringComparer.Ordinal);
     }
 }

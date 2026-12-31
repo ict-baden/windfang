@@ -370,7 +370,7 @@ internal sealed class SessionCleanupTask(Db db, ISettings settings, Clock clock)
         var now = clock.Now;
         await db.WriteAsync(async tx =>
         {
-            await tx.ExecuteAsync("DELETE FROM security_sessions WHERE last_seen_at <= @idle OR created_at < @oldest", new { idle = now.AddMinutes(-limits.IdleMinutes), oldest = now.AddHours(-limits.MaxHours) });
+            await tx.ExecuteAsync("DELETE FROM security_sessions WHERE last_seen_at <= @idle OR created_at < @oldest OR created_at > @ahead", new { idle = now.AddMinutes(-limits.IdleMinutes), oldest = now.AddHours(-limits.MaxHours), ahead = clock.Ahead });
             await tx.ExecuteAsync("DELETE FROM security_api_keys WHERE expires_at < @old", new { old = now.AddDays(-30) });
             await tx.ExecuteAsync("DELETE FROM security_confirmations WHERE expires_at <= @now", new { now });
             await LoginFailures.CleanupAsync(tx, now);

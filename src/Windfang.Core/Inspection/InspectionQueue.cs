@@ -128,7 +128,7 @@ internal sealed class InspectionQueue(
     /// <summary>Reiht ein, was auf Freigabe wartet, bereitliegt oder abgeholt und noch vorhanden ist, aber mit einem älteren Stand der Signaturen geprüft wurde.</summary>
     private async Task RenewAsync(CancellationToken ct, bool always = false)
     {
-        var scanners = await db.ReadAsync(r => ScannerState.LoadAsync(r), ct);
+        var scanners = await db.ReadAsync(r => ScannerState.LoadAsync(r, clock), ct);
         var required = InspectionService.Required(scanners);
         if (required.Count == 0 || !required.TrueForAll(s => s.IsReady(clock.Now))) return;
         var stamps = string.Join('|', required.Select(s => $"{s.Row.Id}={s.Good?.SignatureStamp}"));
@@ -175,29 +175,33 @@ internal sealed class InspectionQueue(
 
     private sealed record Claimed(WaitingRow Run, int Attempt);
 
-    private sealed record Running(Task Work, bool Background, string Owner);
+    private sealed record Running(Task Work, bool Background, bool Large, string Owner);
 
     /// <summary>Wartender Lauf mit dem, für wen er ist.</summary>
     private sealed record WaitingRow : RunRow
     {
         public string Owner { get; set; } = "";
+
+        public long Size { get; set; }
     }
 
     private async Task<Claimed?> ClaimAsync(CancellationToken ct)
     {
         // Erneuern soll nie alle Plätze belegen
         var reserve = Slots > 1 && _running.Values.Count(r => r.Background) >= Slots - 1;
+        // Große Dateien warten am Scanner aufeinander. Belegten sie dabei alle Plätze, stünde auch alles Kleine
+        var smaller = _running.Values.Count(r => r.Large) >= Math.Max(1, Slots / 2) ? _times.LargeBytes : long.MaxValue;
         // Je Absender nur seine nächsten: Wer 200 große Dateien schickt, soll niemanden hinter sich stundenlang aufhalten
         var waiting = await db.ReadAsync(r => r.QueryAsync<WaitingRow>(
             """
-            SELECT id, shipment_id, shipment_file_id, run, cause, state, attempts, next_at, owner FROM (
-                SELECT i.id, i.shipment_id, i.shipment_file_id, i.run, i.cause, i.state, i.attempts, i.next_at, i.created_at, COALESCE(s.sender_id, i.shipment_id) AS owner,
+            SELECT id, shipment_id, shipment_file_id, run, cause, state, attempts, next_at, owner, size FROM (
+                SELECT i.id, i.shipment_id, i.shipment_file_id, i.run, i.cause, i.state, i.attempts, i.next_at, i.created_at, COALESCE(s.sender_id, i.shipment_id) AS owner, COALESCE(f.size, 0) AS size,
                     CASE WHEN i.cause = 'newSignatures' AND i.next_at > 0 THEN 1 ELSE 0 END AS background,
                     ROW_NUMBER() OVER (PARTITION BY COALESCE(s.sender_id, i.shipment_id), CASE WHEN i.cause = 'newSignatures' AND i.next_at > 0 THEN 1 ELSE 0 END ORDER BY i.next_at, i.created_at, i.id) AS place
-                FROM inspections i LEFT JOIN shipments s ON s.id = i.shipment_id
-                WHERE i.state = 'queued' OR (i.state = 'running' AND (i.next_at <= @now OR i.next_at > @latest))
+                FROM inspections i LEFT JOIN shipments s ON s.id = i.shipment_id LEFT JOIN shipment_files f ON f.id = i.shipment_file_id
+                WHERE (i.state = 'queued' OR (i.state = 'running' AND (i.next_at <= @now OR i.next_at > @latest))) AND COALESCE(f.size, 0) < @smaller
             ) w WHERE place <= @most ORDER BY background, place, next_at, created_at, id LIMIT 200
-            """, new { now = clock.UnixMs, latest = clock.Now + 2 * _times.Claim, most = Slots + 1 }), ct);
+            """, new { now = clock.UnixMs, latest = clock.Now + 2 * _times.Claim, most = Slots + 1, smaller }), ct);
         // Reihum: zuerst, wer gerade am wenigsten Plätze hat, dann, wer am längsten nicht dran war
         var busy = _running.Values.CountBy(r => r.Owner).ToDictionary(StringComparer.Ordinal);
         var ordered = waiting.OrderBy(IsBackground).ThenBy(r => busy.GetValueOrDefault(r.Owner)).ThenBy(r => _served.GetValueOrDefault(r.Owner));
@@ -220,7 +224,7 @@ internal sealed class InspectionQueue(
     private void Start(Claimed claimed, CancellationToken ct)
     {
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _running[claimed.Run.Id] = new Running(RunAsync(), IsBackground(claimed.Run), claimed.Run.Owner);
+        _running[claimed.Run.Id] = new Running(RunAsync(), IsBackground(claimed.Run), claimed.Run.Size >= _times.LargeBytes, claimed.Run.Owner);
         ready.SetResult();
 
         async Task RunAsync()
@@ -407,7 +411,7 @@ internal sealed class InspectionQueue(
         if (r.EngineVersion is null || (r.Outcome == ScanOutcome.Unchecked && r.Transient)) return;
         // Der Scan kann neuere Signaturen gesehen haben als die letzte Abfrage. Ohne diesen Vermerk gälte das frische Ergebnis bis zur nächsten als veraltet
         var began = now - r.Duration;
-        var known = await tx.FirstAsync<CheckRow>("SELECT * FROM scanner_checks WHERE scanner_id = @Id AND ready = 1 ORDER BY at DESC, id DESC LIMIT 1", new { scan.Id });
+        var known = await ScannerChecks.LatestAsync(tx, clock, scan.Id, "x.ready = 1");
         if (known is null || known.SignatureStamp == r.SignatureStamp || known.At >= began) return;
         await tx.ExecuteAsync("INSERT INTO scanner_checks (id, scanner_id, at, ready, engine, signatures_at, signature_stamp) VALUES (@row, @Id, @now, 1, @EngineVersion, @SignaturesAt, @SignatureStamp)",
             new { row = Ids.New(now), scan.Id, now, r.EngineVersion, r.SignaturesAt, r.SignatureStamp });

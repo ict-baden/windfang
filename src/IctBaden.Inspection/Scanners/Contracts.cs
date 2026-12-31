@@ -43,6 +43,12 @@ public sealed record ScannerSettings
     /// <summary>So viele Dateien zugleich. Bei Defender immer eine.</summary>
     public int Parallel { get; init; } = 4;
 
+    /// <summary>
+    /// Dateien ab dieser Größe prüft er einzeln, eine nach der anderen; kleinere laufen nebenher. ClamAV hält den Inhalt großer Archive im Speicher: Für ein ungepacktes ZIP mit 1,8 GB
+    /// kamen 2,1 GB zum Grundbedarf dazu, und zwei zugleich beendeten <c>clamd</c>.
+    /// </summary>
+    public long LargeBytes { get; init; } = DefaultLargeBytes;
+
     /// <summary>Längste Prüfung einer Datei, samt Senden. Muss über der Zeitgrenze des Scanners liegen (<c>MaxScanTime</c>).</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(15);
 
@@ -66,6 +72,9 @@ public sealed record ScannerSettings
 
     /// <summary>2000 MB, wie in <c>packaging/clamav/clamd.conf</c>. Mehr als 2 GB prüft ClamAV nicht.</summary>
     public const long DefaultMaxBytes = 2000L << 20;
+
+    /// <summary>100 MB.</summary>
+    public const long DefaultLargeBytes = 100L << 20;
 }
 
 /// <summary>Was nur der Betreiber am Server selbst festlegt, nie die Oberfläche.</summary>

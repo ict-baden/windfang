@@ -58,6 +58,26 @@ public sealed class RealClamAvTests(ITestOutputHelper output)
         Assert.Equal(ScannerReasons.EntryTooLarge, (await ScanAsync(new TestSource(BigEntry()))).Reason);
     }
 
+    /// <summary>Mit der Speichergrenze aus der Anleitung: Ohne die Reihenfolge am Scanner beendete das Betriebssystem hier <c>clamd</c>.</summary>
+    [RealScannerFact("WINDFANG_TEST_CLAMD")]
+    public async Task Mehrere_grosse_Archive_zugleich_beenden_clamd_nicht()
+    {
+        var scanner = Create("WINDFANG_TEST_CLAMD");
+        Assert.True((await scanner.CheckAsync(default)).Ready);
+        var large = Enumerable.Range(0, 3).Select(_ => scanner.ScanAsync(ProbeFiles.Limit(1800L << 20), default)).ToList();
+        while (!large.TrueForAll(t => t.IsCompleted))
+        {
+            var small = await scanner.ScanAsync(new TestSource("Rezept 1"u8.ToArray()), default);
+            Assert.Equal((ScanOutcome.Clean, null), (small.Outcome, small.Reason));
+            await Task.WhenAny(Task.WhenAll(large), Task.Delay(1000));
+        }
+        foreach (var result in await Task.WhenAll(large))
+        {
+            output.WriteLine($"{result.Outcome} {result.Threat} {result.Reason} {result.Duration.TotalSeconds:0.0} s");
+            Assert.Equal(ScanOutcome.Infected, result.Outcome);
+        }
+    }
+
     [RealScannerFact("WINDFANG_TEST_CLAMD_STOCK")]
     public async Task Die_Grundeinstellung_faellt_durch()
     {

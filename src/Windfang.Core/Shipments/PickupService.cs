@@ -102,8 +102,8 @@ internal sealed class PickupService(Db db, IServiceProvider services, IVault vau
         var running = await tx.FirstAsync<RunningRow>(
             """
             SELECT p.id, f.bytes, f.complete FROM pickups p JOIN pickup_files f ON f.pickup_id = p.id AND f.file_id = @FileId
-            WHERE p.shipment_id = @ShipmentId AND p.actor_id = @actorId AND p.form = 'files' AND p.started_at >= @since ORDER BY p.started_at DESC, p.id DESC LIMIT 1
-            """, new { file.FileId, ticket.ShipmentId, actorId = ticket.Actor.Id ?? "", since = clock.UnixMs - (long)Together.TotalMilliseconds });
+            WHERE p.shipment_id = @ShipmentId AND p.actor_id = @actorId AND p.form = 'files' AND p.started_at >= @since AND p.started_at <= @ahead ORDER BY p.started_at DESC, p.id DESC LIMIT 1
+            """, new { file.FileId, ticket.ShipmentId, actorId = ticket.Actor.Id ?? "", since = clock.UnixMs - (long)Together.TotalMilliseconds, ahead = clock.Ahead });
         // Eine schon vollständig geholte Datei noch einmal von vorn: eine neue Abholung.
         return running is null || (from == 0 && running.Complete) ? (await BeginAsync(tx, ticket, PickupForm.Files), 0L) : (running.Id, running.Bytes);
     }, ct);

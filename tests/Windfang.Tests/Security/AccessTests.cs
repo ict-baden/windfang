@@ -126,6 +126,18 @@ public sealed class AccessTests
         await admin.PostAsync("/api-clients", new { side = "management", name = "X", allowedNetworks = new[] { "10.0.0.0/99" }, requestsPerMinute = -1 }).Fails(CommonErrors.Invalid);
     }
 
+    /// <summary>Eine Sitzung aus einer Zeit, als die Uhr vorging, gälte sonst bis zu diesem Datum, weit über ihre Höchstdauer hinaus.</summary>
+    [Fact]
+    public async Task A_session_with_a_later_date_ends_when_the_clock_is_set_right()
+    {
+        await using var server = await WindfangFixture.StartAsync();
+        server.Time.Advance(TimeSpan.FromDays(40));
+        var admin = await server.SignInAsync();
+        await admin.GetAsync("/users").Ok();
+        server.Time.Advance(TimeSpan.FromDays(-40));
+        await admin.GetAsync("/users").Fails(SecurityErrors.SignInRequired);
+    }
+
     [Fact]
     public async Task Api_clients_have_a_request_limit()
     {

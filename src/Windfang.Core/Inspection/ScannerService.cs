@@ -177,10 +177,10 @@ internal sealed partial class ScannerService(Db db, IScannerFactory factory, Sca
     {
         var now = clock.Now;
         var result = new List<ScannerDetail>();
-        foreach (var state in await ScannerState.LoadAsync(session, id))
+        foreach (var state in await ScannerState.LoadAsync(session, clock, id))
         {
             var (row, info) = (state.Row, state.ToInfo(now));
-            var tests = await session.QueryAsync<CheckRow>("SELECT * FROM scanner_checks WHERE scanner_id = @Id AND self_test IS NOT NULL ORDER BY at DESC, id DESC LIMIT @ShownTests", new { row.Id, ShownTests });
+            var tests = await session.QueryAsync<CheckRow>("SELECT * FROM scanner_checks WHERE scanner_id = @Id AND self_test IS NOT NULL AND at <= @ahead ORDER BY at DESC, id DESC LIMIT @ShownTests", new { row.Id, ShownTests, ahead = clock.Ahead });
             result.Add(new ScannerDetail
             {
                 Id = row.Id, Name = row.Name, Kind = row.KindValue, Required = row.Required, Enabled = row.Enabled, Ready = info.Ready, Reason = info.Reason, Warnings = [.. state.Warnings(now).Select(ScannerTexts.Warning)],

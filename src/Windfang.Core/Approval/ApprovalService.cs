@@ -184,9 +184,15 @@ internal sealed class ApprovalService(Db db, ApprovalPeers peers, IReauthenticat
 
     private Task AddAsync(DbTx tx, ApprovalCase c, Actor person, DecisionKind kind, Side side, PrincipalRef? onBehalfOf, string? reason, bool own) => DecisionStore.AddAsync(tx, c.Shipment.Id, new DecisionInfo
     {
-        Id = Ids.New(clock.Now), At = clock.Now, Person = person.ToRef(), OnBehalfOf = onBehalfOf, Kind = kind, Reason = reason, ManifestSha256 = c.Shipment.ManifestSha256 ?? throw ApprovalErrors.Outdated.Error(), Side = side, Own = own,
+        Id = Ids.New(clock.Now), At = Next(c), Person = person.ToRef(), OnBehalfOf = onBehalfOf, Kind = kind, Reason = reason, ManifestSha256 = c.Shipment.ManifestSha256 ?? throw ApprovalErrors.Outdated.Error(), Side = side, Own = own,
         Covers = kind == DecisionKind.Exception ? [.. c.Files.Where(f => f.Verdict == IctBaden.Inspection.Verdict.Unchecked).Select(f => new CoveredFile(f.Id, c.JudgedRun(f.Id)!.Id))] : [],
     });
+
+    /// <summary>
+    /// Zeit einer neuen Entscheidung, nie vor der vorigen: Welche gilt, sagt die Reihenfolge. Ging die Uhr bei der vorigen vor, stünde diese sonst davor und zählte nicht. Die wirkliche Zeit
+    /// steht im Systemverlauf.
+    /// </summary>
+    private DateTimeOffset Next(ApprovalCase c) => c.Decisions is [.., var last] && last.At > clock.Now ? last.At.AddMilliseconds(1) : clock.Now;
 
     private Task AuditAsync(DbTx tx, ApprovalCase c, Actor actor, string action, object details) =>
         audit.AppendAsync(tx, actor, new AuditEntry("approval", action) { Target = new AuditTarget("shipment", c.Shipment.Id, c.Shipment.Number), Details = details });

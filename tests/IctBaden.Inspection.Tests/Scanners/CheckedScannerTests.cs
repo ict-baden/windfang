@@ -196,6 +196,41 @@ public sealed class CheckedScannerTests
         Assert.Empty(server.Violations);
     }
 
+    /// <summary>Zwei große Archive zugleich nahmen ClamAV den Speicher. Kleines wartet trotzdem nicht auf sie.</summary>
+    [Fact]
+    public async Task Grosse_Dateien_kommen_nacheinander_dran_und_kleine_nebenher()
+    {
+        const int Large = 2000;
+        using var release = new SemaphoreSlim(0);
+        var (now, most, started) = (0, 0, 0);
+        await using var server = new FakeClamd();
+        server.Reply = content =>
+        {
+            if (content.Length != Large) return FakeClamd.Careful(content);
+            most = Math.Max(most, Interlocked.Increment(ref now));
+            Interlocked.Increment(ref started);
+            release.Wait();
+            Interlocked.Decrement(ref now);
+            return "stream: OK\0";
+        };
+        var scanner = Create(server.Port, s => s with { Parallel = 4, LargeBytes = Large, Timeout = TimeSpan.FromMinutes(5) });
+        await scanner.CheckAsync(default);
+
+        var large = Enumerable.Range(0, 5).Select(_ => scanner.ScanAsync(new TestSource(new byte[Large]), default)).ToList();
+        while (Volatile.Read(ref started) == 0) await Task.Delay(10);
+        // Fünf große stehen an, einer läuft: Alles Kleine geht daran vorbei
+        try
+        {
+            for (var i = 0; i < 10; i++) Assert.Equal(ScanOutcome.Clean, (await scanner.ScanAsync(new TestSource(Text), default).WaitAsync(TimeSpan.FromMinutes(1))).Outcome);
+        }
+        finally
+        {
+            release.Release(5); // sonst hinge der Nachbau beim Aufräumen
+        }
+        Assert.All(await Task.WhenAll(large), r => Assert.Equal(ScanOutcome.Clean, r.Outcome));
+        Assert.Equal((5, 1), (started, most));
+    }
+
     [Fact]
     public async Task Prueft_nie_mehr_Dateien_zugleich_als_eingestellt()
     {

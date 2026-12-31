@@ -88,7 +88,7 @@ internal sealed class InspectionNotices(Db db, Clock clock) : INoticeSource
     {
         if (!context.Access.Has(Permissions.ScannersView)) return [];
         var now = clock.Now;
-        var (scanners, active) = await db.ReadAsync(async r => (await ScannerState.LoadAsync(r), await r.ScalarAsync<long>("SELECT COUNT(*) FROM routes WHERE state = 'active'")), ct);
+        var (scanners, active) = await db.ReadAsync(async r => (await ScannerState.LoadAsync(r, clock), await r.ScalarAsync<long>("SELECT COUNT(*) FROM routes WHERE state = 'active'")), ct);
         var notices = new List<Notice>();
         if (active > 0 && InspectionService.Required(scanners).Count == 0) notices.Add(new Notice("scanner.none", NoticeSeverity.Critical, "scanners.notice.none") { Link = Link });
         foreach (var state in scanners.Where(s => s.Row.Enabled))
@@ -121,7 +121,7 @@ internal sealed class InspectionMetrics(Db db, Clock clock) : IMetricSource
     public async Task CollectAsync(MetricWriter writer, CancellationToken ct)
     {
         var now = clock.Now;
-        var (scanners, waiting, running, retrying) = await db.ReadAsync(async r => (await ScannerState.LoadAsync(r), await r.ScalarAsync<long>("SELECT COUNT(*) FROM inspections WHERE state = 'queued'"),
+        var (scanners, waiting, running, retrying) = await db.ReadAsync(async r => (await ScannerState.LoadAsync(r, clock), await r.ScalarAsync<long>("SELECT COUNT(*) FROM inspections WHERE state = 'queued'"),
             await r.ScalarAsync<long>("SELECT COUNT(*) FROM inspections WHERE state = 'running'"), await r.ScalarAsync<long>("SELECT COUNT(*) FROM inspections WHERE state = 'failed' AND next_at > 0")), ct);
         writer.Gauge("windfang_inspections_waiting", "Files waiting for their inspection.", waiting);
         writer.Gauge("windfang_inspections_running", "Files being inspected.", running);

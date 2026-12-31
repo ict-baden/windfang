@@ -76,7 +76,7 @@ internal sealed class SystemInfoService(Db db, DatabaseSize databaseSize, IConte
             Database = new SystemDatabase(r.Dialect.Kind == DatabaseKind.Sqlite ? "sqlite" : "postgresql", await r.Dialect.VersionAsync(r), size, await Migrator.StateAsync(r)),
             Content = usage,
             Now = clock.Now,
-            LastBackupAt = At(await r.ScalarAsync<long?>("SELECT MAX(at) FROM audit_log WHERE area = 'operations' AND action = 'backup.created' AND success = 1")),
+            LastBackupAt = At(await r.ScalarAsync<long?>("SELECT MAX(at) FROM audit_log WHERE area = 'operations' AND action = 'backup.created' AND success = 1 AND at <= @ahead", new { ahead = clock.Ahead })),
             DataFolderFreeBytes = FoundationNotices.FreeBytes(folder.Root),
         }, ct);
     }

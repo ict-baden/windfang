@@ -106,7 +106,8 @@ internal sealed class SessionService(Db db, IAuditLog audit, IEventHub events, I
                     {RightsLoader.VersionColumn}
                 FROM security_sessions s JOIN security_users u ON u.id = s.user_id WHERE s.key_hash = @hash AND s.side = @side
                 """, new { hash = SecretKeys.Hash(key), side = EnumText.Of(side) });
-            if (found is null || !Sides.Read(found.Sides).Contains(side) || found.Status != "active" || found.LastSeenAt.AddMinutes(limits.IdleMinutes) <= now || found.SessionCreatedAt.AddHours(limits.MaxHours) <= now) return default;
+            if (found is null || !Sides.Read(found.Sides).Contains(side) || found.Status != "active" || found.LastSeenAt.AddMinutes(limits.IdleMinutes) <= now || found.SessionCreatedAt.AddHours(limits.MaxHours) <= now
+                || found.SessionCreatedAt > clock.Ahead) return default; // aus einer Zeit, als die Uhr vorging; sie liefe sonst erst lange nach ihrer Frist ab
             return (found, await loader.LoadAsync(r, PrincipalKind.User, found.UserId, found.RightsStamp ?? 0));
         }, ct);
         if (row is null) return null;
@@ -201,7 +202,7 @@ internal sealed class SessionService(Db db, IAuditLog audit, IEventHub events, I
     {
         var limits = await settings.GetAsync<SessionSettings>(ct);
         var now = clock.Now;
-        return (limits, "s.last_seen_at > @idle AND s.created_at > @oldest AND u.status = 'active'", new { idle = now.AddMinutes(-limits.IdleMinutes), oldest = now.AddHours(-limits.MaxHours) });
+        return (limits, "s.last_seen_at > @idle AND s.created_at > @oldest AND s.created_at <= @ahead AND u.status = 'active'", new { idle = now.AddMinutes(-limits.IdleMinutes), oldest = now.AddHours(-limits.MaxHours), ahead = clock.Ahead });
     }
 
     private static SessionInfo Map(Row row, SessionSettings limits, string? currentId) => new()
