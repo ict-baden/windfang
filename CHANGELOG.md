@@ -16,6 +16,7 @@ To look around first, start `windfang --demo`: a made-up plant with four routes 
 - **Routes** from office to plant or back, each with its own rules: allowed files, size, who hands in, who approves, who collects.
 - **Hand in** in the browser: large files are uploaded in pieces and go on where they stopped. From then on the contents are fixed.
 - **Approve** with everything for the decision on one page, also what could *not* be checked. Nobody approves their own files unless a route allows it. Deputies, exceptions with a reason, and an emergency release that replaces the approval but never the check.
+- **Mails** to those who have to do something or are waiting for it, at most one per person and event, with a link to the right side.
 - **Collect** in the browser, or as a signed package for a USB drive that `windfang verify` checks without a server.
 - **A picture** says where a shipment is: a house in cross-section with two doors, never both open.
 

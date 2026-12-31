@@ -21,7 +21,7 @@ internal sealed class DemoScanner(ScannerSettings settings, TimeProvider time) :
         // Wie bei echten Signaturen: einmal täglich neu, um vier Uhr
         var now = time.GetUtcNow();
         var at = new DateTimeOffset(now.AddHours(-4).Date, TimeSpan.Zero).AddHours(4);
-        return Task.FromResult(new ScannerStatus(true, null, "Demo-Scanner", at, $"demo-{at:yyyyMMdd}"));
+        return Task.FromResult(new ScannerStatus(true, null, "Demo 1.0", at, $"demo-{at:yyyyMMdd}"));
     }
 
     protected override async Task<ScanAnswer> ExamineAsync(IInspectionSource content, CancellationToken ct)
@@ -83,7 +83,7 @@ internal sealed class DemoScanner(ScannerSettings settings, TimeProvider time) :
     }
 
     private static string? Match(ReadOnlySpan<byte> data, byte[] eicar) =>
-        data.IndexOf(eicar) >= 0 ? "Demo.Eicar-Testdatei" : data.IndexOf(Marker) >= 0 ? "Demo.Beispielfund" : null;
+        data.IndexOf(eicar) >= 0 ? "Demo.Eicar-Test-File" : data.IndexOf(Marker) >= 0 ? "Demo.Sample" : null;
 
     private static bool IsZip(ReadOnlySpan<byte> data) => data.StartsWith("PK\x03\x04"u8);
 

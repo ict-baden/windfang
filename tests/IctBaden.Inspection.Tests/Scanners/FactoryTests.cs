@@ -75,7 +75,7 @@ public sealed class FactoryTests
         var check = await scanner.CheckAsync(default);
         Assert.True(check is { Ready: true, LimitTestPassed: true });
         var health = await scanner.HealthAsync(default);
-        Assert.Equal(("Demo-Scanner", ScannerWarnings.Demo), (health.Status.EngineVersion, Assert.Single(health.Warnings)));
+        Assert.Equal(("Demo 1.0", ScannerWarnings.Demo), (health.Status.EngineVersion, Assert.Single(health.Warnings)));
 
         async Task<ScanResult> ScanAsync(byte[] content) => await scanner.ScanAsync(new TestSource(content), default);
         var marker = "WINDFANG-DEMO-FUND"u8.ToArray();
