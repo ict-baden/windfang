@@ -247,6 +247,34 @@ public sealed class TransferTests : IDisposable
         Assert.Empty(Left());
     }
 
+    /// <summary>Leere Dateien unter echtem Namen sehen für andere Programme wie eine Lieferung aus.</summary>
+    [Fact]
+    public async Task A_refused_shipment_leaves_no_empty_files_behind()
+    {
+        await using var server = await FakeServer.StartAsync();
+        var shipment = server.Put(("rezept.csv", [1, 2, 3]));
+        var code = "WFG-5503";
+        server.Disturb = async context =>
+        {
+            if (!context.Request.Path.Value!.EndsWith("/download", StringComparison.Ordinal)) return false;
+            await FakeServer.FailAsync(context, 409, code, "Nicht freigegeben.");
+            return true;
+        };
+        Assert.Equal(1, await FetchAsync(server));
+        Assert.Empty(Directory.GetDirectories(_box));
+        code = "WFG-5507"; // wird gerade noch einmal geprüft
+        Assert.Equal(0, await FetchAsync(server));
+        Assert.Empty(Directory.GetDirectories(_box));
+
+        // Reste früherer Läufe: Leeres verschwindet, angefangener Inhalt und Fremdes bleiben
+        foreach (var name in new[] { "W-77.part", "W-78.part", "anderes.part" }) Directory.CreateDirectory(Path.Combine(_box, name));
+        File.WriteAllBytes(Path.Combine(_box, "W-77.part", "a.csv"), []);
+        File.WriteAllBytes(Path.Combine(_box, "W-78.part", "a.csv"), [1]);
+        shipment.State = "expired";
+        Assert.Equal(0, await FetchAsync(server));
+        Assert.Equal(["W-78.part", "anderes.part"], Directory.GetDirectories(_box).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+    }
+
     /// <summary>Nach dem Zurückspielen einer Sicherung liegt Abgeholtes auf dem Server wieder bereit. Ist hier alles schon da, wird es nur bestätigt und nicht jeden Lauf neu gemeldet.</summary>
     [Fact]
     public async Task What_is_already_here_unchanged_counts_as_collected()

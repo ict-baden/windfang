@@ -9,11 +9,18 @@ All notable changes to Windfang are documented here. Format: [Keep a Changelog](
 - **Mails, the page *Collect*, the shipment, the slip and `windfang verify` say how a shipment really got through,** in the same words everywhere. “Checked and approved” only appears where both are true; after an exception, an emergency release or without an approval it says so and names the files that could not be checked.
 - `windfang send` makes several shipments out of a folder with more than 200 files, or with names that differ only in upper and lower case. Before, such a folder was never handed in.
 - `windfang fetch` treats a shipment as done if its folder or package is already there with the same contents, for example after a backup was restored.
+- **Large files take turns at the scanner:** from 100 MB on one after the other, smaller ones beside them. Two large archives at once could take all the memory of ClamAV.
+- **The example for ClamAV** plans 6 GB instead of 4, starts again by itself if `clamd` ends, and fetches the signatures in a container of its own. If you use it, take over the new Compose file.
+- `/health/ready` answers 503 when the disk with the data folder is full.
 - If something is found in files that an API access has collected, everybody who may collect on the route gets the mail.
 
 ### Fixed
 
 - Mails and webhooks no longer contain a broken link while the addresses of office and plant have not been entered (Linux).
+- **After the clock of the server had been ahead for a while,** Windfang believed what it had noted about a scanner in that time until that date came: a missing scanner looked ready, a healthy one stayed blocked, and a shipment could leave without the check with new signatures. Such notes no longer count. For the same reason sessions from that time end, and an emergency release from that time can be acknowledged.
+- A full disk is called that (`WFG-1022`) instead of “the database cannot be reached”, and `WFG-3001` says that the reserve is already taken off.
+- `windfang fetch` leaves no folder with empty files behind when the server refuses a shipment.
+- Whoever may not manage an account because of its side is told so, and the list of roles shows on how many routes a role has rights instead of “0”.
 - Commands explain errors in a sentence instead of showing internal names.
 - The demo with a folder of your own says that the data stays there.
 - The guides now say what happens to approvals and numbers after a restore, that withdrawn files are deleted only after some days, and where four eyes end when a program hands in.

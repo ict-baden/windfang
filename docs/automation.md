@@ -63,7 +63,7 @@ With `--wait` the command stays until the decision has been made, for up to 60 m
 windfang fetch --to /srv/line2 --server https://transfer.example.com:9342 --route "Recipes" --key-file /etc/windfang.key
 ```
 
-- **Each shipment gets a folder with its number**, for example `W-2041`. While files are on the way it is called `W-2041.part`; it gets its real name in one step when everything has arrived and every SHA-256 matches. A program that looks only at finished folders never sees half a shipment.
+- **Each shipment gets a folder with its number**, for example `W-2041`. While files are on the way it is called `W-2041.part`; it gets its real name in one step when everything has arrived and every SHA-256 matches. A program that looks only at finished folders never sees half a shipment. If the server refuses before anything has arrived, nothing stays behind.
 - **`--flat`** puts the files directly into the folder instead. If one of them exists already with different contents, the shipment is left alone and reported; `--replace` overwrites it.
 - **Collected once is enough.** What this route has already handed out completely is not fetched again. If a run was interrupted, the next one finishes it. `--shipment W-2041` gets a certain one once more, as long as its contents are still there.
 - **What is already there stays as it is.** If the folder or the package of a shipment exists with the same contents, `fetch` only confirms it and ends with 0, for example after a backup of the server was restored. If the contents differ, it touches nothing and says so; rename the folder, and the next run collects the shipment.

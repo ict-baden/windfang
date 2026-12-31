@@ -37,6 +37,9 @@ async function duplicate(ctx, role) {
   try { const r = await api.post('/roles/' + seg(role.id) + '/duplicate', { name }); toast(t('security.role.created', { name: r.name }), 'success'); ctx.navigate(path(r.id)); } catch (e) { toast(e.fields?.name ? t(e.fields.name[0].key, e.fields.name[0].args) : e, 'error'); }
 }
 
+/** Rechte in der Verwaltung und an Strecken sind zweierlei: Ein Absender hat keine allgemeinen, darf aber an seinen Strecken abgeben. */
+const rightsText = (r) => [r.permissionCount ? t('security.role.rightsGeneral', { count: r.permissionCount }) : null, r.routeCount ? t('security.role.rightsRoutes', { count: r.routeCount }) : null].filter(Boolean).join(' · ') || t('security.role.rightsNone');
+
 const list = {
   id: 'security.roles', route: '/benutzer/rollen', nav: { section: 'users', label: 'ui.nav.roles', icon: 'role', order: 30, permission: ['users.view', 'roles.manage'] },
   render(el, ctx) {
@@ -49,7 +52,7 @@ const list = {
         { key: 'description', label: 'security.field.description', width: 360, hideBelow: 800, wrap: true, render: roleAbout, under: roleAbout },
         { key: 'status', label: 'security.field.status', sort: true, width: 130, hideBelow: 500, render: (r) => accountStatus(r.status), under: (r) => accountStatus(r.status) },
         { key: 'memberCount', label: 'security.members', align: 'end', format: 'integer', width: 110, hideBelow: 500, under: (r) => t('security.memberCount', { count: r.memberCount }) },
-        { key: 'permissionCount', label: 'ui.rights.title', align: 'end', format: 'integer', width: 90, hideBelow: 700 },
+        { key: 'permissionCount', label: 'ui.rights.title', width: 230, hideBelow: 700, render: rightsText },
         { key: 'builtIn', label: 'security.role.kind', width: 130, hideBelow: 1000, render: (r) => t(r.builtIn ? 'security.role.builtIn' : 'security.role.own') },
         { key: 'createdAt', label: 'security.field.created', sort: true, sortDesc: true, hidden: true, width: 150, format: 'dateTime' },
       ],

@@ -83,6 +83,9 @@ public sealed class RouteRightsTests
         var route = await server.CreateRouteAsync();
         var approver = await server.BuiltInRoleAsync(BuiltInRoles.Approver);
         await server.GrantAsync(route, approver, RouteRight.Approve);
+        // Die Liste der Rollen zählt beide Arten von Rechten; „0“ allein sähe aus, als dürfe ein Freigeber nichts
+        var listed = (await (await server.SignInAsync()).GetAsync("/roles").Ok())["items"]!.AsArray().Single(r => (string)r!["id"]! == approver)!;
+        Assert.Equal((0, 1), ((int)listed["permissionCount"]!, (int)listed["routeCount"]!));
         var keeper = await server.SignInWithAsync(Permissions.RoutesManage, Permissions.UsersManage);
         var refused = await keeper.PutAsync($"/routes/{route}/roles", new { roles = new[] { new { roleId = approver, rights = new[] { "approve", "collect" } } } }).Fails(SecurityErrors.CannotGrant);
         Assert.Equal(["route.collect"], refused["error"]!["args"]!["permissions"]!.AsArray().Select(p => (string)p!));

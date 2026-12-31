@@ -39,7 +39,8 @@ After a restore
 - open shipments are held and checked again, also those that were ready to be collected. Approvals and exceptions given before no longer count: a person decides again, except where the route needs no approval. No mails are sent about the old state;
 - shipments that were handed in after the backup are not in it. Their files have to be handed in again;
 - what was collected after the backup is ready once more. `windfang fetch` notices that it already has the files;
-- a shipment whose files are missing expires. It has to be handed in again; its checksums, findings, decisions and the audit log are in the database and come back;
+- if files of a shipment are missing in the vault, the shipment expires and has to be handed in again. Its checksums, findings, decisions and the audit log are in the database and come back;
+- if the whole folder of the vault is missing, Windfang cannot know what is lost. Then nothing expires: the shipments stay held for a technical reason. Bring the folder back, and they are checked again; if it is lost for good, recall them and hand them in again. An empty folder counts as lost, so connect the drive of the vault before you start the server;
 - files in the vault that the restored database does not know stay for 30 days, in case you restore a newer backup after all. Then they are removed;
 - new shipments get numbers from the next full thousand on, so no number that is already printed on a slip appears twice.
 

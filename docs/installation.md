@@ -71,7 +71,7 @@ The assistant asks for the setup code and creates the first administrator. The c
 *First steps* then shows what is left, in this order:
 
 1. **Addresses and certificate.** Office and plant are reached under a name, for example `transfer.example.com`. Until there is a certificate, both sides stay closed. See [Three addresses](#three-addresses).
-2. **Virus scanner.** Windfang contains none. [Set one up](scanners.md); for ClamAV plan 4 GB of memory. Without a scanner that passes its tests no route can start.
+2. **Virus scanner.** Windfang contains none. [Set one up](scanners.md); for ClamAV plan 6 GB of memory. Without a scanner that passes its tests no route can start.
 3. **First route:** direction, what is allowed, who approves.
 4. **People** with their [roles](sign-in.md#roles-and-permissions). An administrator has no right on any route, and nobody else has one until you grant it there.
 
@@ -196,7 +196,7 @@ On Windows, open PowerShell as Administrator and use the full path. With a data 
 | Windows | x64, Windows Server 2019 or Windows 10 (1809) or newer |
 | Linux | x64 or arm64 with glibc 2.28 or newer and systemd. The packages are tested on Debian 13, Ubuntu 24.04, Fedora 45 and CentOS Stream 10 (RHEL 10); they bring in what they need. For the archive, install `libicu` and `ca-certificates` yourself. |
 | Container | see [below](#container) |
-| Memory | plan 1 GB for Windfang, and up to 1 GB more for every file that is checked at the same time. ClamAV needs about 4 GB of its own. |
+| Memory | plan 1 GB for Windfang, and up to 1 GB more for every file that is checked at the same time. ClamAV needs 6 GB of its own, see [Virus scanners](scanners.md#memory). |
 | Disk | everything that is handed in lies in the vault, by default for 30 days after it was collected. Below 1 GB of free space no upload begins. |
 
 ## Service
@@ -393,7 +393,7 @@ CREATE DATABASE windfang OWNER windfang TEMPLATE template0 LOCALE_PROVIDER icu I
 | Address | Answer |
 |---|---|
 | `/health/live` | 200 as long as the program runs |
-| `/health/ready` | 200 if the database answers, otherwise 503 |
+| `/health/ready` | 200 if the database answers and the drive with the data folder has at least 64 MB left, otherwise 503. A restart does not help against a full disk; the message on the pages of Windfang and `windfang status` name the reason. |
 | `/metrics` | Prometheus text; from the same computer, or with an API client that has the permission |
 
 `windfang status` checks server, scanners, age of the signatures and notices in one call and tells the result by its [exit code](command-line.md#windfang-status), as text or JSON.

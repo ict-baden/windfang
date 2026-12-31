@@ -194,7 +194,7 @@ Errors: 409 `security.lastAdministrator` (WFG-1030), 409 `security.notYourself` 
 
 ## 8. Roles – `users.view` or `roles.manage` to read, `roles.manage` to write
 
-- `GET /roles` – fields `name`, `status`, `createdAt`. Searching and sorting use the name a reader sees, for built-in roles its translation into the language of `Accept-Language`. Item: `{ "id", "name", "nameKey": "security.role.sender"|null, "description", "descriptionKey": null, "builtIn": "sender"|null, "status": "active", "memberCount": 4, "permissionCount": 12, "elevated": false, "createdAt", "version" }`. `builtIn`: `administrator`, `sender`, `approver`, `inspector`, `collector`, `viewer`. As long as a built-in role has not been renamed or described, `nameKey`/`descriptionKey` are set: show the translation. Everywhere else roles are named by `{ "id", "name", "nameKey" }`.
+- `GET /roles` – fields `name`, `status`, `createdAt`. Searching and sorting use the name a reader sees, for built-in roles its translation into the language of `Accept-Language`. Item: `{ "id", "name", "nameKey": "security.role.sender"|null, "description", "descriptionKey": null, "builtIn": "sender"|null, "status": "active", "memberCount": 4, "permissionCount": 12, "routeCount": 2, "elevated": false, "createdAt", "version" }`. `permissionCount` counts the permissions in the administration, `routeCount` the routes on which the role has rights. `builtIn`: `administrator`, `sender`, `approver`, `inspector`, `collector`, `viewer`. As long as a built-in role has not been renamed or described, `nameKey`/`descriptionKey` are set: show the translation. Everywhere else roles are named by `{ "id", "name", "nameKey" }`.
 - `GET /roles/{id}` →
 
 ```json

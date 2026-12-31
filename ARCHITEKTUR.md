@@ -128,6 +128,8 @@ Eine Grenze ist anders: `MaxEntryBytes`, der größte einzelne Archiveintrag. Si
 - EICAR steht nirgends im Klartext, auch nicht als zusammengesetzte Konstante; es entsteht zur Laufzeit aus kodierten Bytes.
 - **Signaturalter:** warnen ab 3 Tagen, nicht bereit ab 7 Tagen, einstellbar. Bei ICAP ist das Alter nicht erkennbar, dort nur eine Warnung.
 - Mitgelieferte `clamd`-Vorgabe: `AlertExceedsMax yes`, `AlertEncrypted yes`, `StreamMaxLength` gleich `MaxFileSize`, nur Unix-Socket oder internes Netz.
+- **Große Dateien nacheinander:** Ab 100 MB (`ScannerSettings.LargeBytes`) bekommt ein Scanner nur eine Datei zugleich, kleinere laufen nebenher. ClamAV hält ungepackte Archive im Speicher (gemessen: 1 GB Grundbedarf, 2,1 GB für ein ZIP mit 1,8 GB); zwei zugleich beendeten `clamd` bei 4 GB. Damit die Wartenden nicht alles aufhalten, haben große Dateien höchstens die Hälfte der Plätze in der Warteschlange.
+- **Was zuletzt über einen Scanner bekannt ist, sagt nur `ScannerChecks`.** Zeilen aus der Zukunft (`Clock.Ahead`) zählen nicht und verschwinden beim nächsten Vermerk, sonst gälte nach einer vorgehenden Uhr der falsche Zustand bis zu diesem Datum.
 
 ## 4. Daten
 
@@ -171,6 +173,7 @@ Aus `checking` geht es immer erst nach `awaitingApproval`; ob daraus sofort `ava
 `version` steigt mit jedem Übergang **und mit jedem Ergebnis einer Prüfung**, auch wenn es gleich geblieben ist. Wer entscheidet, schickt die Fassung mit, die er vor sich hatte; ist sie überholt, muss er neu hinsehen (`WFG-5502`).
 
 - **Abschicken friert den Inhalt ein.** `manifest_sha256` umfasst Strecke, Absender, Betreff, Zweck und je Datei Name, Größe und SHA-256. Prüfung und Freigabe gelten genau dafür; jede Änderung ist eine neue Sendung.
+- **Entscheidungen gelten in ihrer Reihenfolge.** Jede bekommt eine Zeit nach der vorigen, auch wenn die Uhr zwischendurch zurückgestellt wurde; die wirkliche steht im Systemverlauf.
 - **Nur `IShipmentFlow.MoveAsync` ändert den Zustand**, mit erwartetem Ausgangszustand und in derselben Transaktion wie Zeitleiste und Systemverlauf.
 - **Mails zu Sendungen verschickt nur `ShipmentNotifier`** (Modul `shipments`), je Vorgang höchstens eine an jede Person: wer mehrere Rollen hat, bekommt die, bei der er etwas tun kann. Wer selbst gehandelt hat, bekommt keine. Ob eine geprüfte Sendung auf jemanden wartet, meldet ihm `approval`.
 - **Wie etwas durchkam, sagt überall dasselbe:** `ReleaseForms` (Modul `approval`) macht aus den Entscheidungen und den Urteilen der Dateien eine von sechs Arten (`approved`, `automatic`, `emergency`, `exception`, `emergencyException`, `outdated`). Mail, Abholkarte, Einzelansicht, Begleitzettel, `fetch` und `verify` benutzen dieselben Sätze (`approval.release.*`). „Geprüft und freigegeben“ steht nur dort, wo alles geprüft ist und ein Mensch freigegeben hat; nicht prüfbare Dateien werden beim Namen genannt.
@@ -179,7 +182,7 @@ Aus `checking` geht es immer erst nach `awaitingApproval`; ob daraus sofort `ava
 - **`rejected` lässt niemand durch**, auch kein Administrator. Bei Fehlalarm wird die Ausnahme beim Scanner eingetragen oder die Regel der Strecke geändert, danach „Erneut prüfen“.
 - **Neue Signaturen:** Bereitliegendes wird im Hintergrund erneut geprüft. Wer früher abholt, löst die Prüfung aus und sieht das. Findet sich in schon Abgeholtem etwas, solange der Inhalt noch da ist, gehen Meldungen an Absender, Freigeber und Abholer. Hat ein API-Zugang abgeholt, bekommen sie alle mit dem Abholrecht an der Strecke, und diese sehen die Sendung dann auch.
 - **Fristen (Vorgaben):** entscheiden 30 Tage ab dem Abschicken, bereit 14 Tage (an der Strecke), Inhalt nach Abholung 30 Tage, verworfener Inhalt 7 Tage, unberührter Entwurf 7 Tage (Einstellung `shipments.retention`). Beim Löschen verschwindet zuerst der Schlüssel, dann die Datei; stündlich wird die WAL-Datei von SQLite geleert, damit auch dort kein vernichteter Schlüssel stehen bleibt; Prüfsumme, Befund und Entscheidungen bleiben.
-- **Nach dem Zurückspielen einer Sicherung** gehen offene Sendungen auf `held` und werden neu geprüft; fehlt ihr Inhalt, enden sie als `expired`. Neue Nummern beginnen beim nächsten vollen Tausend, damit keine schon gedruckte ein zweites Mal vorkommt.
+- **Nach dem Zurückspielen einer Sicherung** gehen offene Sendungen auf `held` und werden neu geprüft; fehlen einzelne Dateien, enden sie als `expired`; fehlt der ganze Tresor, bleiben sie technisch angehalten. Neue Nummern beginnen beim nächsten vollen Tausend, damit keine schon gedruckte ein zweites Mal vorkommt.
 
 ### Tresor
 
@@ -337,7 +340,7 @@ Ein Schnitt durch ein echtes kleines Gebäude, in Übersicht, Einzelansicht und 
 
 ## 12. Pakete
 
-MSI und ZIP für Windows x64, `tar.gz`, deb und rpm für Linux x64/arm64, Container für amd64/arm64, dazu `SHA256SUMS.txt`, Stückliste und Herkunftsnachweis. Dienst `ictbaden-windfang` unter Windows und Linux. Die Compose-Vorlage verweist auf das offizielle Bild `clamav/clamav`, Zweig 1.4 LTS, mit 4 GB Speicher in einem internen Netz und unserer `clamd`-Vorgabe. ClamAV selbst liefern wir nicht aus.
+MSI und ZIP für Windows x64, `tar.gz`, deb und rpm für Linux x64/arm64, Container für amd64/arm64, dazu `SHA256SUMS.txt`, Stückliste und Herkunftsnachweis. Dienst `ictbaden-windfang` unter Windows und Linux. Die Compose-Vorlage verweist auf das offizielle Bild `clamav/clamav`, Zweig 1.4 LTS, mit 6 GB Speicher in einem internen Netz und unserer `clamd`-Vorgabe; `clamd` ist der Hauptprozess, damit der Container bei dessen Ende neu startet, und ein zweiter holt die Signaturen. ClamAV selbst liefern wir nicht aus.
 
 ## 13. Sicherheitsregeln
 

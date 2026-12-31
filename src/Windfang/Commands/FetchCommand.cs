@@ -58,7 +58,10 @@ internal sealed class FetchCommand(RemoteServer server, IPackageCheck? packages,
         }
         await server.CheckAsync(ct);
         var route = await server.RouteAsync(options.Route, "collect", ct);
-        var ready = (await server.ListAsync("pickup", ct)).Select(RemoteShipment.Of).Where(s => s.RouteId == route.Id).ToList();
+        var listed = (await server.ListAsync("pickup", ct)).Select(RemoteShipment.Of).ToList();
+        var ready = listed.Where(s => s.RouteId == route.Id).ToList();
+        // Reste von Sendungen, die der Server nicht mehr nennt, etwa abgelaufenen
+        foreach (var rest in Directory.EnumerateDirectories(folder, "W-*.part").Where(p => listed.All(s => s.Number + ".part" != Path.GetFileName(p))).ToList()) RemoveEmpty(rest);
         // Abgeholt zählt schon, was der Server vollständig gesendet hat. Liegt davon hier noch etwas Unfertiges, kam es nicht an.
         var wanted = ready.Where(s => options.Shipment is { } number ? s.Number.Equals(number, StringComparison.OrdinalIgnoreCase) : s.State == "available" || (s.State == "collected" && Exists(PartOf(folder, s, options))))
             .OrderBy(s => s.Number.Length).ThenBy(s => s.Number, StringComparer.Ordinal).ToList();
@@ -78,12 +81,14 @@ internal sealed class FetchCommand(RemoteServer server, IPackageCheck? packages,
             }
             catch (RemoteException ex) when (ex.Code == Core.Approval.ApprovalErrors.Reinspecting.Code)
             {
+                RemoveEmpty(PartOf(folder, shipment, options));
                 output.WriteLine($"{shipment.Number}: Der Server prüft sie gerade mit neuen Signaturen. Sie kommt beim nächsten Lauf dran.");
             }
             catch (Exception ex) when (ex is ConfigurationException or RemoteException or HttpRequestException or IOException or UnauthorizedAccessException or TimeoutException)
             {
                 failed++;
                 warnings.WriteLine($"{shipment.Number}: {server.Explain(ex)}");
+                if (ex is RemoteException { Transient: false }) RemoveEmpty(PartOf(folder, shipment, options)); // abgelehnt; nach einer Störung bleibt der Ordner als Zeichen, dass noch etwas fehlt
             }
         }
         return failed == 0 ? 0 : 1;
@@ -361,5 +366,20 @@ internal sealed class FetchCommand(RemoteServer server, IPackageCheck? packages,
     private static string PartOf(string folder, RemoteShipment shipment, FetchOptions options) => Path.Combine(folder, shipment.Number + (options.Package ? ".package.part" : ".part"));
 
     private static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
+
+    /// <summary>Entfernt einen Ordner, in dem nur leere Dateien unter echtem Namen liegen: Ein anderes Programm könnte sie für die Sendung halten. Steht irgendwo schon Inhalt, bleibt alles.</summary>
+    private static void RemoveEmpty(string part)
+    {
+        var folder = new DirectoryInfo(part);
+        if (!folder.Exists || folder.LinkTarget is not null || folder.EnumerateFileSystemInfos().Any(e => e is not FileInfo { Length: 0, LinkTarget: null })) return;
+        try
+        {
+            folder.Delete(recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Gerade offen: Der nächste Lauf holt es nach
+        }
+    }
 
 }

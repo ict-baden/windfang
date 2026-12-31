@@ -181,7 +181,7 @@ Which side somebody is on is decided by the port, never by anything in the reque
 
 Afterwards open `http://127.0.0.1:9340` on the server. An assistant asks for the setup code; *First steps* then leads you through certificate, scanner, first route and people. [Step by step](docs/installation.md#install)
 
-**You also need a virus scanner.** Windfang contains none, and without one nothing gets through. If you have none for this purpose, take ClamAV, which is free: [Virus scanners](docs/scanners.md). Plan 4 GB of memory for it.
+**You also need a virus scanner.** Windfang contains none, and without one nothing gets through. If you have none for this purpose, take ClamAV, which is free: [Virus scanners](docs/scanners.md). Plan 6 GB of memory for it.
 
 The files are not code-signed yet, so Windows may ask before the installation. [How to check a download](docs/installation.md#check-a-download).
 

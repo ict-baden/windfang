@@ -26,6 +26,7 @@ What is missing or different than you might expect. Windfang stands at a sensiti
 ## Checking files
 
 - **ClamAV checks nothing above 2 GB.** Such files are held, unless another required scanner can handle them, and they can never pass without a person. The limits ClamAV keeps quiet about are described in [scanners.md](scanners.md#what-clamav-keeps-quiet-about).
+- **Large files take turns:** a scanner gets files from 100 MB on one after the other, because ClamAV keeps large archives in memory. Several large ones therefore take longer; smaller files are checked beside them. Several servers do not know of each other here.
 - **Projects of controllers:** the container is recognised, the contents are not judged. A manipulated project can use weaknesses of the engineering tool that opens it, or simply contain a wrong program.
 - **RAR, CAB and ISO** are recognised but not opened, so they count as not checked. The same goes for everything encrypted and for unknown types. A person can pass them on with a reason if the route allows that.
 - **Scripts** (`.ps1`, `.bat`, `.vbs` and others) cannot be chosen as a type of their own. They are blocked, except on a route that takes everything the check knows *and* allows programs; there they pass with a remark, like programs.
@@ -64,6 +65,7 @@ What is missing or different than you might expect. Windfang stands at a sensiti
 
 - **Announced uploads** reserve room. One sender can reserve at most three quarters of what is free, so a single file larger than that is refused although it would just fit. An upload that stands still for an hour loses its reservation and continues only if there is still room.
 - **One server.** There is no high availability. SQLite is for exactly one server; a second one on the same data folder refuses to start. Several servers need PostgreSQL, the same master key, the same vault folder and the same folder `zertifikate`. We have not tried that with shipments: every server tests the scanners itself, and the page shows the result that came last.
+- **A wrong clock:** if the clock of the server was ahead for a while, Windfang ignores what it noted about scanners in that time, and everybody who signed in then has to sign in again. A release or a time limit given in that time keeps the wrong date and can run out as soon as the clock is right.
 - **Backups do not contain the vault.** After a loss open shipments have to be handed in again. See [backup.md](backup.md#restore).
 - **Memory** grows with the number of uploads at the same time. In our test, 16 at once took between 600 and 950 MB; afterwards we changed the share for uploads and did not measure again. It is now 128 MB for the office and 128 MB for the plant. A single upload of 10 GB stayed below 300 MB.
 - **Very slow uploads:** one account gets at most half of its side's share, so it cannot stop the others. Several accounts together that send as slowly as is just allowed can still make the uploads of their own side wait, but not those of the other side. A piece of 16 MB has to arrive within about ten minutes (some 30 KB per second).

@@ -32,8 +32,11 @@ public sealed record RoleItem
     /// <summary>Zahl der Mitglieder (Benutzer, Gruppen, API-Zugänge).</summary>
     public required int MemberCount { get; init; }
 
-    /// <summary>Zahl der allgemeinen Rechte.</summary>
+    /// <summary>Zahl der allgemeinen Rechte, wirksam nur in der Verwaltung.</summary>
     public required int PermissionCount { get; init; }
+
+    /// <summary>Zahl der Strecken, an denen die Rolle Rechte hat.</summary>
+    public required int RouteCount { get; init; }
 
     /// <summary>Enthält weitreichende Rechte.</summary>
     public required bool Elevated { get; init; }
@@ -129,7 +132,7 @@ public sealed record RoleInput
 internal sealed class RoleService(Db db, RightsGuard guard, IAuditLog audit, IEventHub events, ITexts texts, Clock clock)
 {
     private static readonly ListDefinition Roles = new ListDefinition(
-            "r.*, (SELECT COUNT(*) FROM security_role_members m WHERE m.role_id = r.id) AS member_count", "security_roles r", "r.id")
+            "r.*, (SELECT COUNT(*) FROM security_role_members m WHERE m.role_id = r.id) AS member_count, (SELECT COUNT(DISTINCT g.route_id) FROM route_rights g WHERE g.role_id = r.id) AS route_count", "security_roles r", "r.id")
         .Text("name", RoleNames.Shown("r.name", "name"), RoleNames.Shown("r.name_key", "key")).Token("status", "r.status").Time("createdAt", "r.created_at")
         .Search(RoleNames.Shown("r.name", "name"), "COALESCE(r.description, '')").DefaultSort("name");
 
@@ -149,7 +152,7 @@ internal sealed class RoleService(Db db, RightsGuard guard, IAuditLog audit, IEv
                 {
                     Id = role.Id, Name = role.Name, NameKey = RoleNames.KeyOf(role.BuiltIn, role.NameCustomized), Description = role.Description,
                     DescriptionKey = RoleNames.DescriptionKeyOf(role.BuiltIn, role.DescriptionCustomized), BuiltIn = role.BuiltIn, Status = role.Status, MemberCount = role.MemberCount,
-                    PermissionCount = keys.Count, Elevated = keys.Any(k => Permissions.Find(k)!.Elevated), CreatedAt = role.CreatedAt, Version = role.Version,
+                    PermissionCount = keys.Count, RouteCount = role.RouteCount, Elevated = keys.Any(k => Permissions.Find(k)!.Elevated), CreatedAt = role.CreatedAt, Version = role.Version,
                 };
             });
         }, ct);
@@ -408,6 +411,7 @@ internal sealed class RoleService(Db db, RightsGuard guard, IAuditLog audit, IEv
         public bool DescriptionCustomized { get; set; }
         public string Status { get; set; } = "";
         public int MemberCount { get; set; }
+        public int RouteCount { get; set; }
         public DateTimeOffset CreatedAt { get; set; }
         public string? CreatedBy { get; set; }
         public DateTimeOffset UpdatedAt { get; set; }

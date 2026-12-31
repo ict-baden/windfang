@@ -229,7 +229,7 @@ internal sealed class RightsGuard(IStamps stamps, IEventHub events)
         var own = (Access)access;
         IReadOnlyList<string> missing = [.. own.Rights.Missing(await RightsLoader.ReachAsync(tx, roleIds, userIds, own.Now)), .. await MissingSidesAsync(tx, access, sides)];
         if (missing.Count == 0) return;
-        throw field is null ? SecurityErrors.CannotGrant.With(("permissions", missing)) : SecurityErrors.CannotGrant.ForField(field, null, ("permissions", missing));
+        throw Refuse(field, missing);
     }
 
     /// <summary>Öffnet jemandem neue Seiten: Das darf ein Administrator, sonst nur, wer selbst auf diese Seiten darf; sonst 403.</summary>
@@ -237,7 +237,7 @@ internal sealed class RightsGuard(IStamps stamps, IEventHub events)
     {
         if (access.IsAdministrator) return;
         var missing = await MissingSidesAsync(tx, access, added);
-        if (missing.Count > 0) throw SecurityErrors.CannotGrant.ForField("sides", null, ("permissions", missing));
+        if (missing.Count > 0) throw Refuse("sides", missing);
     }
 
     /// <summary>
@@ -260,11 +260,20 @@ internal sealed class RightsGuard(IStamps stamps, IEventHub events)
     }
 
     /// <summary>Welche dieser Seiten dem Handelnden selbst fehlen. Ein API-Zugang hat genau eine.</summary>
+    /// <summary>Fehlt der Zugang zu einer Seite, sagt der Text das (<c>side</c>): „Rechte, die Sie nicht haben“ hülfe da niemandem weiter.</summary>
+    private static ApiException Refuse(string? field, IReadOnlyList<string> missing)
+    {
+        (string, object?)[] args = [("permissions", missing), ("side", missing.FirstOrDefault(m => m.StartsWith(SidePrefix, StringComparison.Ordinal))?[SidePrefix.Length..] ?? "none")];
+        return field is null ? SecurityErrors.CannotGrant.With(args) : SecurityErrors.CannotGrant.ForField(field, null, args);
+    }
+
+    private const string SidePrefix = "side.";
+
     private static async Task<IReadOnlyList<string>> MissingSidesAsync(DbTx tx, IAccess access, IReadOnlyCollection<Side> sides)
     {
         if (sides.Count == 0) return [];
         IReadOnlyList<Side> own = access.Actor.UserId is { } userId ? await AccountStore.SidesAsync(tx, userId) : access.Side is { } side ? [side] : [];
-        return [.. sides.Except(own).Order().Select(s => "side." + EnumText.Of(s))];
+        return [.. sides.Except(own).Order().Select(s => SidePrefix + EnumText.Of(s))];
     }
 }
 

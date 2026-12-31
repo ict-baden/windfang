@@ -67,9 +67,10 @@ A test compares this table with the code. New codes are declared next to the mod
 | WFG-1019 | 400 | `common.unknownHost` | The request names a host (`args.host`) that does not belong to this server. Enter the name in `allowedHosts` or as the public address, see [installation.md](installation.md#host-names). |
 | WFG-1020 | 403 | `security.setupCodeWrong` | The setup code is wrong. The file `einrichtungscode.txt` in the data folder contains the current one. |
 | WFG-1021 | 409 | `security.setupDone` | The server is already set up. |
+| WFG-1022 | 507 | `common.diskFull` | The disk of the server is full, so nothing could be written. Trying again helps only after somebody has made room. |
 | WFG-1030 | 409 | `security.lastAdministrator` | The change would leave the server without an active administrator with a local account. Accounts of sign-in providers do not count. |
 | WFG-1031 | 409 | `security.notYourself` | Nobody may lock, disable or delete their own account, or set its password without knowing the present one. |
-| WFG-1032 | 403 | `security.cannotGrant` | Nobody can grant or take away more rights than they have themselves, or manage accounts on a side they may not use themselves. |
+| WFG-1032 | 403 | `security.cannotGrant` | Nobody can grant or take away more rights than they have themselves, or manage accounts on a side they may not use themselves. `args.permissions` lists what is missing; `args.side` is `office`, `plant` or `management` if it is a side, otherwise `none`. |
 | WFG-1033 | 409 | `security.roleBuiltIn` | Built-in roles can be changed but not deleted. |
 | WFG-1034 | 409 | `security.administratorFixed` | The rights and the state of the administrator role are fixed. |
 | WFG-1035 | 409 | `security.externalAccount` | The account comes from an external directory, which manages this property. |
@@ -95,7 +96,7 @@ A test compares this table with the code. New codes are declared next to the mod
 | WFG-2003 | 409 | `routes.hasShipments` | There are shipments on the route. It can be retired, but not deleted, and its direction is fixed. |
 | WFG-2004 | 409 | `routes.openShipments` | Shipments are still on their way (`args.count`). The route can be retired once they have arrived or ended; until then it can be paused. |
 | WFG-2010 | 409 | `routes.fileTypeInUse` | Routes still allow this file type. |
-| WFG-3001 | 507 | `vault.diskFull` | Not enough free space for this sender, counting what other uploads have announced and running checks still need (`args.needed`, `args.free` in MB). One sender gets at most three quarters of it. |
+| WFG-3001 | 507 | `vault.diskFull` | Not enough free space for this sender, counting what other uploads have announced and running checks still need (`args.needed`, `args.free` in MB). The reserve that always stays free (`args.reserve`) is already taken off `args.free`. One sender gets at most three quarters of it. |
 | WFG-3002 | 409 | `vault.offsetMismatch` | The chunk does not follow what has arrived. Continue at `args.expected`. |
 | WFG-3003 | 422 | `vault.chunkCorrupt` | The SHA-256 of the chunk does not match. Send it again. |
 | WFG-3004 | 409 | `vault.incomplete` | Data are still missing (`args.received` of `args.size` bytes). |

@@ -31,7 +31,22 @@ ClamAV must be told to report what it did **not** check. With its default settin
 
 `clamd` has **no sign-in and no encryption**. Whoever reaches its port can use it, reload it and stop it. Use the Unix socket, `127.0.0.1` or a network with nobody else in it.
 
-Plan 4 GB of memory for ClamAV, and space in its temporary folder for the files that are checked at the same time, including what is unpacked from them. A file of 2000 MB took about a minute on our computer.
+### Memory
+
+**Plan 6 GB of memory for ClamAV.** Measured with version 1.4.7:
+
+| | |
+|---|---|
+| at rest, with all signatures | 1 GB |
+| one ZIP file of 1.8 GB, packed without compression | 2.1 GB more |
+| new signatures, loaded beside the old ones | about 1 GB more, for a short time |
+| all of it at once, with three files of 99 MB | 4.0 GB |
+
+If the memory is too small, the operating system ends `clamd`. Nothing passes then: Windfang holds the shipments and tries again when the scanner is back.
+
+So that memory does not grow with every large file, Windfang gives a scanner **files from 100 MB on one after the other**. Smaller ones are checked beside them and do not wait. This counts for each server: if several servers or other programs use the same `clamd`, each of them can send a large file at the same time.
+
+ClamAV also needs space in its temporary folder for the files that are checked at the same time, including what is unpacked from them. A file of 2000 MB took between one and three minutes on our computer.
 
 ### Container
 
@@ -41,20 +56,25 @@ Plan 4 GB of memory for ClamAV, and space in its temporary folder for the files 
 docker compose -f packaging/compose.yaml -f packaging/clamav/compose.clamav.yaml up -d
 ```
 
-Then add a scanner *ClamAV* with the address `tcp://clamav:3310`. ClamAV and Windfang share an internal network; only ClamAV has another one to fetch its signatures.
+Then add a scanner *ClamAV* with the address `tcp://clamav:3310`. ClamAV and Windfang share an internal network without any other way out. New signatures are fetched by a container of its own, `clamav-updates`.
+
+`clamd` is the main process of its container, so the container starts again when `clamd` ends. With the start script of the image it would seem to go on running, and nobody would check anything.
 
 With Podman and without Compose, for Windfang on the same computer:
 
 ```bash
 podman volume create clamav-signatures
 podman run --rm -v clamav-signatures:/var/lib/clamav docker.io/clamav/clamav:1.4 freshclam --stdout
-podman run -d --name clamav --memory 4g -p 127.0.0.1:3310:3310 \
+podman run -d --name clamav --restart unless-stopped --memory 6g -p 127.0.0.1:3310:3310 \
   -v clamav-signatures:/var/lib/clamav \
   -v ./packaging/clamav/clamd.conf:/etc/clamav/clamd.conf:ro,Z \
-  docker.io/clamav/clamav:1.4
+  docker.io/clamav/clamav:1.4 clamd --foreground
+podman run -d --name clamav-updates --restart unless-stopped --no-healthcheck \
+  -v clamav-signatures:/var/lib/clamav \
+  docker.io/clamav/clamav:1.4 freshclam --daemon --foreground --stdout --checks=4
 ```
 
-Do not skip the second line. The image fetches new signatures while `clamd` is starting, and `clamd` then keeps working with the old ones from the image until the next update. If this happened, Windfang shows *signatures too old*; restart the container.
+Do not skip the second line. Otherwise `clamd` starts with the old signatures from the image, and Windfang shows *signatures too old* until the new ones have arrived.
 
 ### Debian and Ubuntu
 
@@ -73,6 +93,8 @@ sudo apt install clamav-daemon clamav-freshclam
 4. Add a scanner *ClamAV*. The address is the value of `LocalSocket` with `unix:` in front, normally `unix:/run/clamav/clamd.ctl`.
 
 `clamd` does not start before the first signatures are there: `systemctl status clamav-freshclam`.
+
+So that `clamd` comes back by itself if it ends, enter `Restart=on-failure` under `[Service]` with `sudo systemctl edit clamav-daemon`.
 
 ### Fedora, and Red Hat and its relatives with EPEL
 
@@ -242,7 +264,7 @@ The test files are created in memory while they are sent. Scanners on the comman
 | Setting | Default | |
 |---|---|---|
 | Largest file | 2000 MB | the size of the limit test. Larger files are not sent and count as not checked. |
-| At the same time | 4 | below `MaxThreads` of `clamd`. Always 1 for Defender. |
+| At the same time | 4 | below `MaxThreads` of `clamd`. Always 1 for Defender. Of files from 100 MB on, never more than one, see [Memory](#memory). |
 | Time limit per file | 15 minutes | including sending. Longer than the limit in the scanner. |
 | Connecting | 10 seconds | also for asking the scanner for its version |
 | Standstill while sending | 60 seconds | |
@@ -289,18 +311,18 @@ The test files are created in memory while they are sent. Scanners on the comman
 
 | | |
 |---|---|
-| ClamAV 1.4.7, official container image, on Linux x64 with Podman, over TCP and over the Unix socket, with our settings | **tested with the real program**: all four tests, files up to 2000 MB, EICAR alone, in ZIP (also with BZip2), ZIP in ZIP and 7z, encrypted ZIP and 7z, exceeded limits, reloading signatures |
+| ClamAV 1.4.7, official container image, on Linux x64 with Podman, over TCP and over the Unix socket, with our settings | **tested with the real program**: all four tests, files up to 2000 MB, EICAR alone, in ZIP (also with BZip2), ZIP in ZIP and 7z, encrypted ZIP and 7z, exceeded limits, reloading signatures, three archives of 1.8 GB at once with 4 GB of memory |
 | the same image with its default settings | tested: is refused, as intended |
 | the program `clamscan` 1.4.7 with the entry above | tested with the real program |
 | ClamAV 1.5 and other versions | not tested |
 | ClamAV from the packages of Debian and Fedora, and on Windows | the steps above follow the documentation and the packages; not tried |
-| the Compose file | its steps were tried one by one with Podman, not with Docker Compose |
+| the Compose file | its steps were tried one by one with Podman, also that the container starts again when `clamd` is ended; not with Docker Compose |
 | a mirror for signatures | from the documentation of ClamAV, not tried |
 | ICAP | built from RFC 3507 and tested against a strict replica only. **Not tested with the product of any manufacturer.** The four tests show you whether yours works. |
 | Microsoft Defender | replica only, not on a real Windows |
 | Failures (switched off, hanging, cut off while sending, old signatures, nonsense answers) | tested against replicas |
 
-To repeat the tests with a real ClamAV, start one container with our settings and one with the default settings on `127.0.0.1`, then:
+To repeat the tests with a real ClamAV, start one container with our settings and one with the default settings on `127.0.0.1`, then (it takes some minutes and sends files of up to 2000 MB):
 
 ```bash
 WINDFANG_TEST_CLAMD=tcp://127.0.0.1:3310 WINDFANG_TEST_CLAMD_STOCK=tcp://127.0.0.1:3311 \

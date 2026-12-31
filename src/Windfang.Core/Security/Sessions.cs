@@ -137,7 +137,7 @@ internal sealed class SessionService(Db db, IAuditLog audit, IEventHub events, I
         {
             if (await AccountStore.FindAsync(r, userId) is null) throw CommonErrors.NotFound.Error();
             var rows = await r.QueryAsync<Row>($"SELECT s.*, u.display_name FROM security_sessions s JOIN security_users u ON u.id = s.user_id WHERE s.user_id = @userId AND {where} ORDER BY s.last_seen_at DESC, s.id",
-                new { userId, idle = now.AddMinutes(-limits.IdleMinutes), oldest = now.AddHours(-limits.MaxHours) });
+                new { userId, idle = now.AddMinutes(-limits.IdleMinutes), oldest = now.AddHours(-limits.MaxHours), ahead = clock.Ahead });
             return (IReadOnlyList<SessionInfo>)[.. rows.Select(s => Map(s, limits, currentId))];
         }, ct);
     }
