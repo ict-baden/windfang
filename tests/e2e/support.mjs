@@ -211,8 +211,8 @@ export async function openBrowser(url, args = []) {
       await browser.close();
     },
     /** Neue Seite in eigener Sitzung. page.assertClean(erlaubt) prüft auf Skriptfehler und unerwartete HTTP-Fehler. */
-    async page({ locale = 'de-DE', width = 1360, height = 860, path = '', colorScheme = 'light', touch = false, scale = 1, at = url } = {}) {
-      const context = await browser.newContext({ locale, colorScheme, reducedMotion: 'reduce', viewport: { width, height }, deviceScaleFactor: scale, hasTouch: touch, isMobile: touch });
+    async page({ locale = 'de-DE', width = 1360, height = 860, path = '', colorScheme = 'light', touch = false, scale = 1, at = url, timezone } = {}) {
+      const context = await browser.newContext({ locale, timezoneId: timezone, colorScheme, reducedMotion: 'reduce', viewport: { width, height }, deviceScaleFactor: scale, hasTouch: touch, isMobile: touch });
       const page = await context.newPage();
       pages.push(page);
       page.setDefaultTimeout(15_000);

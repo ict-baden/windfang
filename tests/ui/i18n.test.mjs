@@ -164,6 +164,12 @@ test('fmt in der gewählten Sprache', () => {
   assert.match(fmt.bytes(1020), /^1 kB$/);
   assert.match(fmt.bytes(999), /^999 (Byte|B)$/);
   assert.equal(fmt.languageName('de'), 'Deutsch');
+  const at = (day, hour) => new Date(2026, 5, day, hour).getTime();
+  assert.equal(fmt.relative(at(28, 17), at(28, 23)), 'vor 6 Stunden');
+  assert.equal(fmt.relative(at(28, 0), at(28, 23)), 'vor 23 Stunden'); // derselbe Tag ist nicht „gestern“
+  assert.equal(fmt.relative(at(28, 1), at(29, 23)), 'gestern');
+  assert.equal(fmt.relative(at(26, 17), at(29, 2)), 'vor 3 Tagen');
+  assert.equal(fmt.relative(at(30, 23), at(29, 0)), 'morgen');
   assert.equal(fmt.languageName('fr'), 'Français');
   setMessages('en', {}, {});
   assert.equal(fmt.number(1234.5), '1,234.5');

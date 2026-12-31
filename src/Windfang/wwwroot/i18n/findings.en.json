@@ -194,7 +194,7 @@
   "findings.type.l5x": "Rockwell project (L5X)",
   "findings.type.link": "Shortcut",
   "findings.type.macho": "macOS program",
-  "findings.type.mail": "Saved e-mail",
+  "findings.type.mail": "Saved email",
   "findings.type.mismatch.advice": "Ask the sender for the file with the correct extension, and why it was wrong.",
   "findings.type.mismatch.text": "Extension and content contradict each other: the extension stands for “{expected}”, the content is “{actual}”.",
   "findings.type.msi": "Windows installer package (MSI)",

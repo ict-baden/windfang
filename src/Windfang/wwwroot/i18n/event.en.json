@@ -1,12 +1,12 @@
 {
   "event.approval.acknowledged": "{person} acknowledged the emergency release for {number} on the route “{route}”",
   "event.approval.emergency": "{person} gave an emergency release for {number} on the route “{route}”",
-  "event.inspection.threat": "“{scanner}” found something in shipment {number}: {threat}",
   "event.scanner.failed": "The scanner “{scanner}” is not ready. {reason}",
   "event.scanner.recovered": "The scanner “{scanner}” is ready again",
   "event.shipment.held": "Shipment {number} on “{route}” is held. {reason}",
   "event.shipment.lateFinding": "Something was found in shipment {number} on “{route}” after its release. {reason}",
   "event.shipment.rejected": "Shipment {number} on “{route}” is blocked. {reason}",
+  "event.shipment.threat": "Shipment {number} on “{route}” is blocked. {reason}",
   "event.task.failed": "The task “{task}” failed",
   "event.task.recovered": "The task “{task}” works again",
   "event.vault.corrupt": "A file in the vault is damaged or was changed"

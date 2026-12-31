@@ -1,26 +1,30 @@
 // SPDX-License-Identifier: MIT
 using Windfang.Core.Approval;
 using Windfang.Core.Data;
+using Windfang.Core.Inspection;
 using Windfang.Core.Operations;
 using Windfang.Core.Routes;
 using Windfang.Core.Security;
 
 namespace Windfang.Core.Shipments;
 
-/// <summary>Betriebsereignisse des Moduls. Texte: <c>event.&lt;Art&gt;</c> und <c>events.type.&lt;Art&gt;</c>.</summary>
+/// <summary>Betriebsereignisse des Moduls, höchstens eines je Vorgang; sonst löste derselbe Fund zwei Alarme aus. Texte: <c>event.&lt;Art&gt;</c> und <c>events.type.&lt;Art&gt;</c>.</summary>
 internal static class ShipmentEvents
 {
     /// <summary>Inhaltlich angehalten: Jemand muss entscheiden.</summary>
     public const string Held = "shipment.held";
 
-    /// <summary>Fund oder Regelverstoß vor der Freigabe.</summary>
+    /// <summary>Fund eines Scanners vor der Freigabe.</summary>
+    public const string Threat = "shipment.threat";
+
+    /// <summary>Regelverstoß vor der Freigabe.</summary>
     public const string Rejected = "shipment.rejected";
 
     /// <summary>Fund in etwas, das schon bereitlag oder abgeholt ist.</summary>
     public const string LateFinding = "shipment.lateFinding";
 
     /// <summary>Alle.</summary>
-    public static IReadOnlyList<string> All { get; } = [Held, Rejected, LateFinding];
+    public static IReadOnlyList<string> All { get; } = [Held, Threat, Rejected, LateFinding];
 }
 
 /// <summary>
@@ -34,7 +38,8 @@ internal sealed class ShipmentNotifier(IMailQueue mails, IEventLog log, ISetting
     {
         var late = after.State == ShipmentState.Rejected && before.State is ShipmentState.Available or ShipmentState.Collected;
         var content = after is { State: ShipmentState.Held, StateReason.Hold: HoldKind.Content };
-        var type = late ? ShipmentEvents.LateFinding : after.State == ShipmentState.Rejected ? ShipmentEvents.Rejected : content ? ShipmentEvents.Held : null;
+        var type = late ? ShipmentEvents.LateFinding : content ? ShipmentEvents.Held : after.State != ShipmentState.Rejected ? null
+            : after.StateReason?.Key == Judgement.ThreatReason ? ShipmentEvents.Threat : ShipmentEvents.Rejected;
         if (type is not null)
         {
             await log.AppendAsync(tx, new OperationalEvent("shipments", type, late ? EventSeverity.Critical : EventSeverity.Warning)

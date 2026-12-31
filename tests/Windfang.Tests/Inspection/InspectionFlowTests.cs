@@ -52,7 +52,6 @@ public sealed class InspectionFlowTests
         var wrong = await s.UntilAsync(await s.SubmitAsync(("rezept.csv", Zip(("a.txt", [65, 66])))), ShipmentState.Rejected);
         Assert.Equal("inspection.reason.rule", wrong.StateReason!.Key);
         Assert.StartsWith("findings.", Assert.IsType<LocalizedText>(wrong.StateReason.Args["reason"]).Key, StringComparison.Ordinal);
-        Assert.Equal(1, await s.Server.Db.ReadAsync(r => r.ScalarAsync<long>("SELECT COUNT(*) FROM operational_events WHERE type = 'inspection.threat'")));
     }
 
     [Fact]

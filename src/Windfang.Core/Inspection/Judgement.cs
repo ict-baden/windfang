@@ -18,6 +18,9 @@ internal sealed record Scan(string Id, string Name, bool Required, ScanResult Re
 /// <param name="Reason">Was den Ausschlag gab, für den Grund des Zustands; <c>null</c>, wenn nichts auffiel.</param>
 internal sealed record Judgement(Verdict Verdict, bool Technical, bool Threat, ShipmentReason? Reason)
 {
+    /// <summary>Grund einer Sendung, in der ein Scanner etwas gefunden hat.</summary>
+    public const string ThreatReason = "inspection.reason.threat";
+
     /// <summary>Befunde, die etwas über den Ablauf sagen und nichts über die Datei.</summary>
     private static readonly HashSet<string> Trouble = [FindingIds.InspectionTimeout, FindingIds.InspectionMemory, FindingIds.InspectionCrashed, FindingIds.InspectionFailed, FindingIds.InspectionReadFailed];
 
@@ -26,7 +29,7 @@ internal sealed record Judgement(Verdict Verdict, bool Technical, bool Threat, S
         if (scans.FirstOrDefault(s => s.Result.Outcome == ScanOutcome.Infected) is { } found)
         {
             var threat = found.Result.Threat is { } name ? (object)name : new LocalizedText(ScannerTexts.Reason(found.Result.Reason) ?? "inspection.threatUnnamed");
-            return new(Verdict.Blocked, false, true, Because("inspection.reason.threat", ("file", file), ("scanner", found.Name), ("threat", threat)));
+            return new(Verdict.Blocked, false, true, Because(ThreatReason, ("file", file), ("scanner", found.Name), ("threat", threat)));
         }
         // Eine Lüge über das Urteil hilft nicht: Es zählt der schlechteste Befund
         var worst = report.Findings.Select(f => f.Verdict).Append(report.Verdict).Max();

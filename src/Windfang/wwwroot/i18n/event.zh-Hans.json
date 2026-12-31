@@ -1,12 +1,12 @@
 {
   "event.approval.acknowledged": "{person} 确认知悉了通道“{route}”上 {number} 的紧急放行",
   "event.approval.emergency": "{person} 对通道“{route}”上的 {number} 进行了紧急放行",
-  "event.inspection.threat": "“{scanner}”在传送件 {number} 中发现：{threat}",
   "event.scanner.failed": "扫描器“{scanner}”未就绪。{reason}",
   "event.scanner.recovered": "扫描器“{scanner}”已恢复就绪",
   "event.shipment.held": "“{route}”上的传送件 {number} 已暂停。{reason}",
   "event.shipment.lateFinding": "“{route}”上的传送件 {number} 在批准后发现问题。{reason}",
   "event.shipment.rejected": "“{route}”上的传送件 {number} 已被拦截。{reason}",
+  "event.shipment.threat": "“{route}”上的传送件 {number} 已被拦截。{reason}",
   "event.task.failed": "任务“{task}”失败",
   "event.task.recovered": "任务“{task}”已恢复正常",
   "event.vault.corrupt": "保险库中有文件损坏或被更改"
