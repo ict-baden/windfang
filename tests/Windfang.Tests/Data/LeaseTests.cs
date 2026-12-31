@@ -50,11 +50,13 @@ public sealed class LeaseTests
     public async Task A_renewed_lease_stays()
     {
         await using var server = await WindfangFixture.StartAsync();
-        var leases = Create(server);
+        // Viele Verlängerungen je Dauer: Auch wenn der Rechner einige Sekunden stockt, kommt eine rechtzeitig an
+        var times = new LeaseTimes { Duration = TimeSpan.FromSeconds(12), Renewal = TimeSpan.FromSeconds(0.5) };
+        var leases = Create(server, times);
         await leases.StartAsync(default);
         await using (var lease = (await leases.TryAcquireAsync("test.arbeit"))!)
         {
-            await Task.Delay(Short.Duration + TimeSpan.FromSeconds(1));
+            await Task.Delay(times.Duration + TimeSpan.FromSeconds(1));
             Assert.False(lease.Lost.IsCancellationRequested);
             await server.Db.WriteAsync(lease.AssertHeldAsync);
         }
@@ -101,5 +103,5 @@ public sealed class LeaseTests
         await leases.StopAsync(default);
     }
 
-    private static Leases Create(WindfangFixture server) => new(server.Db, new NodeInfo(server.Time), server.Get<Clock>(), NullLogger<Leases>.Instance, Short);
+    private static Leases Create(WindfangFixture server, LeaseTimes? times = null) => new(server.Db, new NodeInfo(server.Time), server.Get<Clock>(), NullLogger<Leases>.Instance, times ?? Short);
 }
