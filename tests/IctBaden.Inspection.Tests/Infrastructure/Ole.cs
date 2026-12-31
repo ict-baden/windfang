@@ -10,7 +10,7 @@ internal static class Ole
     private const uint End = 0xFFFFFFFE;
     private const uint Free = 0xFFFFFFFF;
 
-    /// <summary>Einträge ohne Daten sind Ordner.</summary>
+    /// <summary>Einträge ohne Daten sind Ordner; „Ordner/Name“ liegt in einem davor genannten. Ein „?“ vorn hängt den Eintrag nirgends ein.</summary>
     public static byte[] Of(Guid root, params (string Name, byte[]? Data)[] entries)
     {
         var sectors = new List<byte[]>();
@@ -31,10 +31,11 @@ internal static class Ole
                 mini.Write(data);
                 mini.Write(new byte[count * 64 - data.Length]);
             }
-            directory.Write(Entry(name, data is null ? (byte)1 : (byte)2, start, data?.Length ?? 0, default));
+            directory.Write(Entry(name[(name.LastIndexOfAny(['/', '?']) + 1)..], data is null ? (byte)1 : (byte)2, start, data?.Length ?? 0, default));
         }
         var miniStart = mini.Length > 0 ? Store(mini.ToArray()) : End;
         Entry("Root Entry", 5, miniStart, mini.Length, root).CopyTo(directory.GetBuffer().AsSpan());
+        Link(directory.GetBuffer(), [.. entries.Select(e => e.Name)]);
         var miniTableStart = miniTable.Count > 0 ? Store([.. miniTable.Concat(Enumerable.Repeat(Free, 128)).Take((miniTable.Count + 127) / 128 * 128).SelectMany(BitConverter.GetBytes)]) : End;
         var directoryStart = Store(directory.ToArray());
         var tableSectors = (sectors.Count + 126) / 127;
@@ -69,6 +70,23 @@ internal static class Ole
                 table.Add(i == count - 1 ? End : start + (uint)i + 1);
             }
             return start;
+        }
+    }
+
+    /// <summary>Baut den Baum: jeder Ordner zeigt auf sein erstes Kind, jedes Kind rechts auf das nächste.</summary>
+    private static void Link(byte[] directory, string[] names)
+    {
+        foreach (var folder in names.Prepend("").Distinct())
+        {
+            var at = folder.Length == 0 ? 0 : Array.IndexOf(names, folder) + 1;
+            var field = 76;
+            for (var i = 0; i < names.Length; i++)
+            {
+                var slash = names[i].LastIndexOf('/');
+                if (names[i].StartsWith('?') || (slash < 0 ? "" : names[i][..slash]) != folder) continue;
+                BinaryPrimitives.WriteInt32LittleEndian(directory.AsSpan(at * 128 + field), i + 1);
+                (at, field) = (i + 1, 72);
+            }
         }
     }
 

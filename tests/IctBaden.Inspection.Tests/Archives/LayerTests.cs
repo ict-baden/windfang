@@ -30,7 +30,7 @@ public sealed class LayerTests
         ["Word, als Steuerelement getarnt"] = (name, data) => ("a.docx", Word("word/activeX/activeX1.bin", Ole.Of(default, ("\u0001Ole10Native", Ole.Native(name, data))))),
         ["Word, neben Makros"] = (name, data) => ("a.docm", Samples.Office(Samples.WordMacro, "", [("word/document.xml", "<a/>"u8.ToArray()), ("word/vbaProject.bin", Ole.Of(default, ("VBA", null), ("\u0001Ole10Native", Ole.Native(name, data))))])),
         ["altes Word"] = (name, data) => ("a.doc", Ole.Of(default, ("WordDocument", Ole.WordStream(false, "")), ("\u0001Ole10Native", Ole.Native(name, data)))),
-        ["PDF"] = (_, data) => ("a.pdf", [.. "%PDF-1.7\n1 0 obj\n<</Type/Catalog>>\nendobj\n"u8, .. Encoding.ASCII.GetBytes($"3 0 obj\n<</Type/EmbeddedFile/Length {data.Length}>>\nstream\n"), .. data, .. "\nendstream\nendobj\ntrailer\n<</Root 1 0 R>>\n%%EOF"u8]),
+        ["PDF"] = (_, data) => ("a.pdf", PdfFile.Of(PdfFile.Stream(3, "/Type/EmbeddedFile", data))),
     };
 
     private static readonly byte[] Good = Zip.Of("a.txt", "Hallo");

@@ -10,17 +10,20 @@ namespace IctBaden.Inspection.Office;
 /// <param name="IsStream">Datenstrom, sonst Ordner.</param>
 /// <param name="Start">Erster Sektor.</param>
 /// <param name="Length">Länge.</param>
-internal sealed record CompoundEntry(string Name, bool IsStream, uint Start, long Length);
+/// <param name="AtRoot">Direkt unter der Wurzel; nur dort suchen Programme nach dem eigentlichen Dokument.</param>
+internal sealed record CompoundEntry(string Name, bool IsStream, uint Start, long Length, bool AtRoot);
 
 /// <summary>
-/// Liest den OLE-Behälter (alte Office-Dateien, MSI, eingebettete Objekte). Alle Einträge werden flach betrachtet, auch solche, die im Baum nicht hängen: Ein
-/// Prüfer darf nicht weniger sehen als ein nachsichtiges Programm. Verkettungen sind durch die Dateigröße begrenzt, Kreise fallen dadurch auf.
+/// Liest den OLE-Behälter (alte Office-Dateien, MSI, eingebettete Objekte). Gesucht wird in allen Einträgen, auch in solchen, die im Baum nicht hängen: Ein Prüfer darf nicht weniger sehen als
+/// ein nachsichtiges Programm. Was die Datei ist, sagen dagegen nur die Einträge direkt unter der Wurzel. Verkettungen sind durch die Dateigröße begrenzt, Kreise fallen dadurch auf.
 /// </summary>
 internal sealed class CompoundFile
 {
     private const uint EndOfChain = 0xFFFFFFFE;
     private const uint LastSector = 0xFFFFFFFA;
+    private const uint NoEntry = 0xFFFFFFFF;
     private const int MiniSectorBytes = 64;
+    private const int SmallStream = 4096;
 
     private readonly FileContent _content;
     private readonly int _sectorBytes;
@@ -38,6 +41,11 @@ internal sealed class CompoundFile
     /// <summary>Alle Einträge außer der Wurzel.</summary>
     public IReadOnlyList<CompoundEntry> Entries { get; private set; } = [];
 
+    /// <summary>
+    /// Der Baum ist nicht eindeutig: Zwei Einträge eines Ordners heißen gleich, einer hängt nirgends oder an zwei Stellen. Welchen ein Programm öffnet, lässt sich dann nicht sagen.
+    /// </summary>
+    public bool Ambiguous { get; private set; }
+
     /// <summary>Klassenkennung der Wurzel; sie unterscheidet zum Beispiel MSI.</summary>
     public Guid RootClass { get; private set; }
 
@@ -48,6 +56,8 @@ internal sealed class CompoundFile
         if (head.Length < 512) return null;
         var shift = BinaryPrimitives.ReadUInt16LittleEndian(head[30..]);
         if (shift is not (9 or 12) || BinaryPrimitives.ReadUInt16LittleEndian(head[32..]) != 6) return null;
+        // Die Grenze zwischen großen und kleinen Strömen ist vorgeschrieben; eine andere läse nicht jedes Programm
+        if (BinaryPrimitives.ReadUInt32LittleEndian(head[56..]) != SmallStream) return null;
         var sectorBytes = 1 << shift;
         var sectors = (content.Length + sectorBytes - 1) / sectorBytes;
         var perSector = sectorBytes / 4;
@@ -56,6 +66,7 @@ internal sealed class CompoundFile
 
         // Sektoren der Belegungstabelle: 109 stehen im Kopf, weitere in einer eigenen Kette
         var tableSectors = new List<uint>();
+        var (ended, gap) = (false, false);
         for (var i = 0; i < 109; i++) Add(BinaryPrimitives.ReadUInt32LittleEndian(head[(76 + 4 * i)..]));
         var more = BinaryPrimitives.ReadUInt32LittleEndian(head[68..]);
         var buffer = new byte[sectorBytes];
@@ -65,7 +76,8 @@ internal sealed class CompoundFile
             for (var i = 0; i < perSector - 1; i++) Add(BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(4 * i)));
             more = BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(sectorBytes - 4));
         }
-        if (tableSectors.Count > sectors) return null;
+        // Mit einer Lücke in der Liste zählt das eine Programm die folgenden Sektoren anders als das andere
+        if (gap || tableSectors.Count > sectors) return null;
 
         var table = new uint[(long)tableSectors.Count * perSector];
         for (var i = 0; i < tableSectors.Count; i++)
@@ -80,7 +92,9 @@ internal sealed class CompoundFile
 
         void Add(uint sector)
         {
+            gap |= ended && sector < LastSector;
             if (sector < LastSector) tableSectors.Add(sector);
+            else ended = true;
         }
     }
 
@@ -89,7 +103,7 @@ internal sealed class CompoundFile
     {
         var length = Math.Min(entry.Length, limit);
         if (length == 0) return [];
-        if (entry.Length < 4096)
+        if (entry.Length < SmallStream)
         {
             var small = new byte[length];
             var sector = entry.Start;
@@ -106,7 +120,11 @@ internal sealed class CompoundFile
         return Chain(entry.Start, length);
     }
 
-    public CompoundEntry? Stream(string name) => Entries.FirstOrDefault(e => e.IsStream && string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase));
+    /// <summary>Alle Ströme dieses Namens, in jedem Ordner.</summary>
+    public IEnumerable<CompoundEntry> Streams(params string[] names) => Entries.Where(e => e.IsStream && names.Contains(e.Name, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>Gibt es direkt unter der Wurzel einen Strom dieses Namens?</summary>
+    public bool HasAtRoot(string name) => Entries.Any(e => e is { IsStream: true, AtRoot: true } && string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase));
 
     public bool Has(string name) => Entries.Any(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase));
 
@@ -116,6 +134,7 @@ internal sealed class CompoundFile
         // 128 Byte je Eintrag; die Grenze der Strecke für Einträge gilt auch hier
         var directory = Chain(start, Math.Min(_content.Length, (examination.Policy.MaxEntries + 1L) * 128), true);
         if (directory is null || directory.Length < 128) return false;
+        var children = Tree(directory);
         var entries = new List<CompoundEntry>();
         CompoundEntry? root = null;
         for (var at = 0; at + 128 <= directory.Length; at += 128)
@@ -128,7 +147,7 @@ internal sealed class CompoundFile
             // Fassung 3 nutzt nur die unteren 32 Bit, oben steht manchmal Unsinn
             if (_sectorBytes == 512) length &= uint.MaxValue;
             if (length < 0 || kind == 2 && length > _content.Length) return false;
-            var entry = new CompoundEntry(Encoding.Unicode.GetString(record[..nameBytes]), kind == 2, BinaryPrimitives.ReadUInt32LittleEndian(record[116..]), length);
+            var entry = new CompoundEntry(Encoding.Unicode.GetString(record[..nameBytes]), kind == 2, BinaryPrimitives.ReadUInt32LittleEndian(record[116..]), length, children.Contains(at / 128));
             if (kind == 5)
             {
                 root ??= entry;
@@ -150,6 +169,45 @@ internal sealed class CompoundFile
         _miniTable = new uint[table.Length / 4];
         for (var i = 0; i < _miniTable.Length; i++) _miniTable[i] = BinaryPrimitives.ReadUInt32LittleEndian(table.AsSpan(4 * i));
         return true;
+    }
+
+    /// <summary>
+    /// Geht den Baum ab, wie es Programme tun: Jeder Eintrag nennt seine Nachbarn links und rechts und ein Ordner sein erstes Kind. Liefert die Einträge direkt unter der Wurzel.
+    /// </summary>
+    private HashSet<int> Tree(byte[] directory)
+    {
+        var count = directory.Length / 128;
+        var top = new HashSet<int>();
+        var seen = new HashSet<int> { 0 };
+        var folders = new Queue<int>([0]);
+        var open = new Stack<uint>();
+        while (folders.TryDequeue(out var folder))
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            open.Push(Field(folder, 76));
+            while (open.TryPop(out var next))
+            {
+                if (next == NoEntry) continue;
+                if (next >= count || !seen.Add((int)next) || directory[(int)next * 128 + 66] is not (1 or 2))
+                {
+                    Ambiguous = true;
+                    continue;
+                }
+                var at = (int)next;
+                var nameBytes = Math.Clamp(BinaryPrimitives.ReadUInt16LittleEndian(directory.AsSpan(at * 128 + 64)) - 2, 0, 62);
+                var name = Encoding.Unicode.GetString(directory, at * 128, nameBytes);
+                // Ein Nullzeichen beendet den Namen in manchem Programm früher
+                if (!names.Add(name) || name.Contains('\0')) Ambiguous = true;
+                if (folder == 0) top.Add(at);
+                if (directory[at * 128 + 66] == 1) folders.Enqueue(at);
+                open.Push(Field(at, 68));
+                open.Push(Field(at, 72));
+            }
+        }
+        for (var i = 1; i < count; i++) if (directory[i * 128 + 66] is 1 or 2 or 5 && !seen.Contains(i)) Ambiguous = true;
+        return top;
+
+        uint Field(int entry, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(directory.AsSpan(entry * 128 + offset));
     }
 
     /// <summary>Folgt einer Kette. <paramref name="toEnd"/>: bis zu ihrem Ende, höchstens <paramref name="length"/>; sonst genau so viel.</summary>

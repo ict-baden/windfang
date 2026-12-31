@@ -3,7 +3,6 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using IctBaden.Inspection.Content;
-using IctBaden.Inspection.Names;
 
 namespace IctBaden.Inspection.Archives;
 
@@ -24,13 +23,10 @@ internal static class GzipCheck
         }
         var inside = file.Enter();
         file.Examination.CountEntries(1);
-        // Beim Auspacken gilt je nach Programm der Name im Kopf oder der Dateiname ohne .gz
+        // Beim Auspacken gilt je nach Programm der Dateiname ohne .gz oder der Name im Kopf; der Inhalt muss unter beiden bestehen
         var name = NameFor(file.Name);
-        if (stored is not null)
-        {
-            new ArchiveNames(findings, inside).Check(stored, false);
-            if (NameRules.Extension(stored) != NameRules.Extension(name)) name = stored;
-        }
+        string[] names = stored is null ? [name] : [name, stored];
+        if (stored is not null) new ArchiveNames(findings, inside).Check(stored, false);
         var path = inside.Of(name);
 
         var source = new ExactStream(content.Slice(data, content.Length - 8 - data));
@@ -59,7 +55,7 @@ internal static class GzipCheck
             else
             {
                 file.Examination.CheckEntrySize(held.Length, path);
-                file.Examination.Examine(name, held, path, inside);
+                file.Examination.ExamineAs(names, held, inside);
             }
         }
     }

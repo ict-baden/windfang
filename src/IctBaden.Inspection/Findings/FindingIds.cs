@@ -118,6 +118,9 @@ public static class FindingIds
     /// <summary>Pfad führt aus dem Zielordner oder ist mehrdeutig.</summary>
     public const string ArchivePath = "archive.path";
 
+    /// <summary>Der Pfad eines Eintrags ist länger oder tiefer, als es irgendein Programm braucht.</summary>
+    public const string ArchivePathLong = "archive.pathLong";
+
     /// <summary>Derselbe Name mehrfach.</summary>
     public const string ArchiveDuplicate = "archive.duplicate";
 
@@ -205,6 +208,12 @@ public static class FindingIds
     /// <summary>Aufbau des Dokuments beschädigt.</summary>
     public const string OfficeDamaged = "office.damaged";
 
+    /// <summary>Ein Teil des Dokuments, dessen Bedeutung nicht feststeht.</summary>
+    public const string OfficeUnknownPart = "office.unknownPart";
+
+    /// <summary>Office-Dokument, das als XML gespeichert ist.</summary>
+    public const string OfficeFlat = "office.flat";
+
     /// <summary>Aktive Inhalte. Werte: <c>kinds</c>.</summary>
     public const string PdfActive = "pdf.active";
 
@@ -231,6 +240,9 @@ public static class FindingIds
 
     /// <summary>Skript in HTML oder SVG.</summary>
     public const string MarkupActive = "markup.active";
+
+    /// <summary>Browser können die Seite verschieden lesen.</summary>
+    public const string MarkupUnclear = "markup.unclear";
 
     /// <summary>JSON nicht wohlgeformt.</summary>
     public const string JsonDamaged = "json.damaged";
@@ -282,6 +294,9 @@ public static class FindingIds
 
     /// <summary>Speichergrenze erreicht.</summary>
     public const string InspectionMemory = "inspection.memory";
+
+    /// <summary>Für die entpackten Daten war kein Platz auf dem Datenträger.</summary>
+    public const string InspectionSpace = "inspection.space";
 
     /// <summary>Hilfsprozess abgestürzt.</summary>
     public const string InspectionCrashed = "inspection.crashed";
@@ -335,6 +350,7 @@ public static class FindingIds
         [ArchiveOverlap] = [],
         [ArchiveMismatch] = [],
         [ArchivePath] = [],
+        [ArchivePathLong] = ["limit"],
         [ArchiveDuplicate] = [],
         [ArchiveLink] = [],
         [ArchiveSpecial] = [],
@@ -364,6 +380,8 @@ public static class FindingIds
         [OfficeEncrypted] = [],
         [OfficePptMacros] = [],
         [OfficeDamaged] = [],
+        [OfficeUnknownPart] = [],
+        [OfficeFlat] = [],
         [PdfActive] = ["kinds"],
         [PdfEmbedded] = [],
         [PdfEncrypted] = [],
@@ -373,6 +391,7 @@ public static class FindingIds
         [XmlDamaged] = ["line"],
         [XmlStylesheet] = [],
         [MarkupActive] = [],
+        [MarkupUnclear] = [],
         [JsonDamaged] = [],
         [TextEncoding] = [],
         [TextControl] = [],
@@ -390,6 +409,7 @@ public static class FindingIds
         [SignatureExtraData] = [],
         [InspectionTimeout] = ["limit"],
         [InspectionMemory] = [],
+        [InspectionSpace] = [],
         [InspectionCrashed] = [],
         [InspectionFailed] = [],
         [InspectionReadFailed] = [],

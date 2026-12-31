@@ -106,6 +106,18 @@ public interface IFileInspector
     Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, CancellationToken ct);
 }
 
+/// <summary>
+/// Genehmigt einer Prüfung Platz für entpackte Daten auf dem Datenträger, Stück für Stück und bevor etwas geschrieben wird. Beim Verwerfen gilt alles als zurückgegeben.
+/// </summary>
+public interface ITempSpace : IDisposable
+{
+    /// <summary>Bittet um weitere Bytes; <c>false</c>, wenn zu wenig frei bliebe. Was vorher genehmigt wurde, ist dann schon geschrieben.</summary>
+    ValueTask<bool> TakeAsync(long bytes, CancellationToken ct);
+
+    /// <summary>Gibt Platz zurück; die Daten sind gelöscht.</summary>
+    void Return(long bytes);
+}
+
 /// <summary>Antwort eines Virenscanners. Alles, was nicht ausdrücklich erkannt ist, heißt <see cref="Unchecked"/>.</summary>
 public enum ScanOutcome
 {

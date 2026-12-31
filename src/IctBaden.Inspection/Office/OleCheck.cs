@@ -21,25 +21,36 @@ internal static class OleCheck
             file.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, file.Path);
             return file.Decide(file.Claimed?.Id is "doc" or "xls" or "ppt" or "msi" or "ole" ? file.Claimed.Id : "ole");
         }
+        if (ole.Ambiguous) file.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, file.Path);
         if (ole.RootClass == Installer || ole.RootClass == Patch || ole.RootClass == Transform) return file.Decide("msi");
-        if (ole.Has("EncryptedPackage"))
+        if (ole.HasAtRoot("EncryptedPackage") && !ole.HasAtRoot("WordDocument") && !ole.HasAtRoot("Workbook"))
         {
             // Eine .docx mit Kennwort ist außen OLE; das ist kein Widerspruch zur Endung
             file.Findings.Add(FindingIds.OfficeEncrypted, Verdict.Unchecked, file.Path);
             return file.Decide(OfficePackage.TypeByExtension(file.Claimed) ?? "ole");
         }
 
-        if (ole.Stream("WordDocument") is { } word) return file.Decide("doc", () => Word(file, ole, word));
-        if ((ole.Stream("Workbook") ?? ole.Stream("Book")) is { } book) return file.Decide("xls", () => Excel(file, ole, book));
-        if (ole.Has("PowerPoint Document"))
-        {
-            return file.Decide("ppt", () =>
-            {
-                Common(file, ole);
-                file.Findings.Add(FindingIds.OfficePptMacros, Verdict.Unchecked, file.Path);
-            });
-        }
-        return file.Decide("ole", () => Common(file, ole));
+        // Zwei Hauptteile nebeneinander: Die Endung entscheidet, welches Programm welchen öffnet. „Workbook“ und „Book“ zusammen schreibt Excel selbst, für ältere Fassungen
+        var main = new List<string>();
+        if (ole.HasAtRoot("WordDocument")) main.Add("doc");
+        if (ole.HasAtRoot("Workbook") || ole.HasAtRoot("Book")) main.Add("xls");
+        if (ole.HasAtRoot("PowerPoint Document")) main.Add("ppt");
+        if (main.Count > 1) file.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, file.Path);
+        return file.Decide(main.FirstOrDefault() ?? "ole", () => Inspect(file, ole));
+    }
+
+    /// <summary>Alle Ströme mit Text oder Tabellen zählen, auch in Unterordnern: Dort liegen eingebettete Dokumente, die ein Doppelklick öffnet.</summary>
+    private static void Inspect(ExaminedFile file, CompoundFile ole)
+    {
+        Common(file, ole);
+        Documents(ole, file.Examination, file.Path);
+        if (ole.Has("PowerPoint Document")) file.Findings.Add(FindingIds.OfficePptMacros, Verdict.Unchecked, file.Path);
+    }
+
+    public static void Documents(CompoundFile ole, Examination examination, string path)
+    {
+        foreach (var word in ole.Streams("WordDocument")) Word(examination, path, ole, word);
+        foreach (var book in ole.Streams("Workbook", "Book")) Excel(examination, path, ole, book);
     }
 
     /// <summary>VBA-Projekt: Ordner <c>VBA</c> mit seinen festen Strömen, egal wo es hängt.</summary>
@@ -51,6 +62,7 @@ internal static class OleCheck
     /// <summary>Holt aus einem eingebetteten Objekt die Datei heraus, die ein Doppelklick öffnen würde, und prüft sie.</summary>
     public static void Embedded(CompoundFile ole, Examination examination, string path, Surroundings around)
     {
+        if (ole.Ambiguous) examination.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, path);
         foreach (var entry in ole.Entries.Where(e => e.IsStream))
         {
             if (entry.Name is not ("\u0001Ole10Native" or "Package" or "CONTENTS" or "EmbeddedOdf")) continue;
@@ -81,19 +93,18 @@ internal static class OleCheck
         if (ole.Entries.Any(e => e.Name.Equals("\u0003OCXNAME", StringComparison.OrdinalIgnoreCase) || e.Name.Equals("OCXDATA", StringComparison.OrdinalIgnoreCase))) file.Findings.Add(FindingIds.OfficeActiveX, active, file.Path);
     }
 
-    private static void Word(ExaminedFile file, CompoundFile ole, CompoundEntry entry)
+    private static void Word(Examination examination, string path, CompoundFile ole, CompoundEntry entry)
     {
-        Common(file, ole);
         var data = ole.Read(entry, LargestStream);
         if (data is null || data.Length < 32 || BinaryPrimitives.ReadUInt16LittleEndian(data) is not (0xA5EC or 0xA5DC))
         {
-            file.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, file.Path);
+            examination.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, path);
             return;
         }
-        file.Examination.CountExpanded(data.Length);
-        if ((BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(10)) & 0x0100) != 0) file.Findings.Add(FindingIds.OfficeEncrypted, Verdict.Unchecked, file.Path);
-        if (entry.Length > LargestStream) file.Findings.Add(FindingIds.ArchiveUnreadable, Verdict.Unchecked, file.Path);
-        if (HasDdeField(data)) file.Findings.Add(FindingIds.OfficeDde, file.Examination.Active, file.Path);
+        examination.CountExpanded(data.Length);
+        if ((BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(10)) & 0x0100) != 0) examination.Findings.Add(FindingIds.OfficeEncrypted, Verdict.Unchecked, path);
+        if (entry.Length > LargestStream) examination.Findings.Add(FindingIds.ArchiveUnreadable, Verdict.Unchecked, path);
+        if (HasDdeField(data)) examination.Findings.Add(FindingIds.OfficeDde, examination.Active, path);
     }
 
     /// <summary>Feldanfang (0x13), Leerzeichen, dann DDE oder DDEAUTO; je Zeichen ein oder zwei Byte.</summary>
@@ -113,17 +124,16 @@ internal static class OleCheck
     }
 
     /// <summary>Sätze der Arbeitsmappe: Makroblätter, Verschlüsselung, DDE-Verknüpfungen.</summary>
-    private static void Excel(ExaminedFile file, CompoundFile ole, CompoundEntry entry)
+    private static void Excel(Examination examination, string path, CompoundFile ole, CompoundEntry entry)
     {
-        Common(file, ole);
         var data = ole.Read(entry, LargestStream);
         if (data is null || data.Length < 8 || (BinaryPrimitives.ReadUInt16LittleEndian(data) & 0xFF) != 0x09)
         {
-            file.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, file.Path);
+            examination.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, path);
             return;
         }
-        file.Examination.CountExpanded(data.Length);
-        var active = file.Examination.Active;
+        examination.CountExpanded(data.Length);
+        var active = examination.Active;
         var (excel4, encrypted, hidden, dde, ended) = (false, false, false, false, false);
         for (var at = 0; at + 4 <= data.Length;)
         {
@@ -155,12 +165,12 @@ internal static class OleCheck
             // Hinter der Verschlüsselung sind nur noch die Kopfdaten der Sätze lesbar
             if (encrypted) break;
         }
-        if (excel4) file.Findings.Add(FindingIds.OfficeExcel4, active, file.Path);
-        if (hidden) file.Findings.Add(FindingIds.OfficeHiddenSheet, Verdict.Notice, file.Path);
-        if (dde) file.Findings.Add(FindingIds.OfficeDde, active, file.Path);
-        if (encrypted) file.Findings.Add(FindingIds.OfficeEncrypted, Verdict.Unchecked, file.Path);
-        else if (!ended) file.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, file.Path);
-        if (entry.Length > LargestStream) file.Findings.Add(FindingIds.ArchiveUnreadable, Verdict.Unchecked, file.Path);
+        if (excel4) examination.Findings.Add(FindingIds.OfficeExcel4, active, path);
+        if (hidden) examination.Findings.Add(FindingIds.OfficeHiddenSheet, Verdict.Notice, path);
+        if (dde) examination.Findings.Add(FindingIds.OfficeDde, active, path);
+        if (encrypted) examination.Findings.Add(FindingIds.OfficeEncrypted, Verdict.Unchecked, path);
+        else if (!ended) examination.Findings.Add(FindingIds.OfficeDamaged, Verdict.Blocked, path);
+        if (entry.Length > LargestStream) examination.Findings.Add(FindingIds.ArchiveUnreadable, Verdict.Unchecked, path);
     }
 
     /// <summary>„Ole10Native“ des Objektpaketierers: Länge, Kennung, Beschriftung, Dateiname, Pfad, dann die Datei.</summary>

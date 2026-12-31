@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using IctBaden.Inspection.Content;
 
 namespace IctBaden.Inspection.Worker;
 
@@ -23,6 +24,9 @@ public sealed record IsolatedInspectorOptions
     /// Ordner für große entpackte Dateien, immer mit Wegwerfschlüssel. Er muss da sein; darin entsteht je Prüfung ein Unterordner, der danach verschwindet.
     /// </summary>
     public string? TempFolder { get; init; }
+
+    /// <summary>Genehmigt je Prüfung den Platz in <see cref="TempFolder"/>; <c>null</c>: Es muss nur ein Gigabyte frei bleiben.</summary>
+    public Func<ITempSpace>? TempSpace { get; init; }
 
     /// <summary>Zugabe zur Zeitgrenze der Strecke für Start und Antwort. Danach wird der Hilfsprozess beendet.</summary>
     public TimeSpan Grace { get; init; } = TimeSpan.FromSeconds(30);
@@ -79,6 +83,7 @@ public sealed class IsolatedInspector(IsolatedInspectorOptions options) : IFileI
         {
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             using var process = new Process { StartInfo = StartInfo(folder) };
+            using var space = options.TempSpace?.Invoke() ?? new FolderSpace(folder);
             using var job = OperatingSystem.IsWindows() ? WindowsJob.Create(options.MemoryBytes * 2) : null;
             process.Start();
             var errors = Drain(process.StandardError.BaseStream);
@@ -93,7 +98,7 @@ public sealed class IsolatedInspector(IsolatedInspectorOptions options) : IFileI
                 {
                     // Der Hilfsprozess wartet auf seinen Auftrag; bis dahin gehört er schon zum Job
                     if (OperatingSystem.IsWindows()) job!.Add(process);
-                    report = await ServeAsync(process, new StartMessage(fileName, content.Length, policy), content, limited.Token).ConfigureAwait(false);
+                    report = await ServeAsync(process, new StartMessage(fileName, content.Length, policy), content, space, limited.Token).ConfigureAwait(false);
                 }
                 catch (Exception) when (tooLarge || limited.IsCancellationRequested)
                 {
@@ -137,13 +142,14 @@ public sealed class IsolatedInspector(IsolatedInspectorOptions options) : IFileI
     }
 
     /// <summary>Beantwortet Leseanfragen, bis das Ergebnis kommt; <c>null</c>, wenn der Prozess vorher endet. Alles, was der Hilfsprozess schickt, gilt als feindlich.</summary>
-    private static async Task<InspectionReport?> ServeAsync(Process process, StartMessage start, IInspectionSource content, CancellationToken ct)
+    private static async Task<InspectionReport?> ServeAsync(Process process, StartMessage start, IInspectionSource content, ITempSpace space, CancellationToken ct)
     {
         var input = process.StandardInput.BaseStream;
         var output = process.StandardOutput.BaseStream;
         await Frames.WriteAsync(input, FrameKind.Start, JsonSerializer.SerializeToUtf8Bytes(start, FrameJson.Default.StartMessage), ct).ConfigureAwait(false);
         var buffer = ArrayPool<byte>.Shared.Rent(Frames.LargestRead);
         var readFailed = false;
+        long taken = 0;
         try
         {
             while (true)
@@ -166,6 +172,20 @@ public sealed class IsolatedInspector(IsolatedInspectorOptions options) : IFileI
                             readFailed = true;
                         }
                         await (read < 0 ? Frames.WriteAsync(input, FrameKind.Failed, default, ct) : Frames.WriteAsync(input, FrameKind.Data, buffer.AsMemory(0, read), ct)).ConfigureAwait(false);
+                        break;
+                    case FrameKind.Space when length == 8:
+                        await output.ReadExactlyAsync(buffer.AsMemory(0, 8), ct).ConfigureAwait(false);
+                        var bytes = BinaryPrimitives.ReadInt64LittleEndian(buffer);
+                        // Mehr als das Doppelte des Erlaubten braucht keine Prüfung, und zurückgeben lässt sich nur, was genehmigt war
+                        if (bytes is 0 or > HeldMemory.Step || bytes < -taken || taken > 2 * Math.Max(start.Policy.MaxExpandedBytes, HeldMemory.Step)) throw new InvalidDataException("Unzulässige Bitte um Platz.");
+                        if (bytes < 0) space.Return(-bytes);
+                        else if (!await space.TakeAsync(bytes, ct).ConfigureAwait(false))
+                        {
+                            await Frames.WriteAsync(input, FrameKind.Failed, default, ct).ConfigureAwait(false);
+                            break;
+                        }
+                        else await Frames.WriteAsync(input, FrameKind.Data, default, ct).ConfigureAwait(false);
+                        taken += bytes;
                         break;
                     case FrameKind.Report:
                         var message = new byte[length];

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System.Buffers.Binary;
 using System.Text.Json;
+using IctBaden.Inspection.Content;
 
 namespace IctBaden.Inspection.Worker;
 
@@ -26,7 +27,7 @@ public static class InspectWorker
             // Der Ordner, den der Server angelegt hat und wieder löscht. Path.GetTempPath übergeht ihn, wenn der Dienst unter Windows als SYSTEM läuft
             var folder = Environment.GetEnvironmentVariable("TMPDIR") is { Length: > 0 } given ? given : null;
             var source = new RemoteSource(input, output, start.Length);
-            var report = await Task.Factory.StartNew(() => new FileInspector(folder).InspectContent(start.FileName, source, start.Policy, ct), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
+            var report = await Task.Factory.StartNew(() => new FileInspector(folder, () => new RemoteSpace(input, output)).InspectContent(start.FileName, source, start.Policy, ct), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
             await Frames.WriteAsync(output, FrameKind.Report, JsonSerializer.SerializeToUtf8Bytes(report, FrameJson.Default.InspectionReport), ct).ConfigureAwait(false);
             return 0;
         }
@@ -34,6 +35,35 @@ public static class InspectWorker
         {
             // Der Server ist weg oder redet Unsinn; er wertet ein fehlendes Ergebnis als „nicht prüfbar“
             return 1;
+        }
+    }
+
+    /// <summary>Den Datenträger kennt nur der Server: Er weiß, was andere Prüfungen und Uploads noch brauchen.</summary>
+    private sealed class RemoteSpace(Stream input, Stream output) : ITempSpace
+    {
+        public async ValueTask<bool> TakeAsync(long bytes, CancellationToken ct)
+        {
+            await SendAsync(bytes, ct).ConfigureAwait(false);
+            return await Frames.ReadHeadAsync(input, ct).ConfigureAwait(false) switch { (FrameKind.Data, 0) => true, (FrameKind.Failed, _) => false, _ => throw new IOException("Der Server antwortet nicht.") };
+        }
+
+        // Aufgerufen auch beim Aufräumen nach einem Abbruch; dann ist die Leitung vielleicht schon zu, und der Server gibt ohnehin alles frei
+        public void Return(long bytes)
+        {
+            try
+            {
+                SendAsync(-bytes, CancellationToken.None).GetAwaiter().GetResult();
+            }
+            catch (IOException) { }
+        }
+
+        public void Dispose() { }
+
+        private Task SendAsync(long bytes, CancellationToken ct)
+        {
+            var message = new byte[8];
+            BinaryPrimitives.WriteInt64LittleEndian(message, bytes);
+            return Frames.WriteAsync(output, FrameKind.Space, message, ct);
         }
     }
 
