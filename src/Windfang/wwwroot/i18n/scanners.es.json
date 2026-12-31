@@ -136,6 +136,7 @@
   "scanners.reason.limit-exceeded": "El escáner paró antes de haberlo visto todo.",
   "scanners.reason.limit-test-missed": "El escáner no lee los archivos grandes hasta el final.",
   "scanners.reason.limits-silent": "El escáner dice «nada encontrado» aunque no lo ha visto todo.",
+  "scanners.reason.none": "No hay ningún escáner obligatorio configurado.",
   "scanners.reason.not-checked": "Las pruebas aún están pendientes.",
   "scanners.reason.self-test-missed": "El escáner no encontró el virus de prueba.",
   "scanners.reason.settings": "Los ajustes ya no encajan con este servidor.",

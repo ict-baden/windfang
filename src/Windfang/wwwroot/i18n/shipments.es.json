@@ -53,7 +53,6 @@
   "shipments.reason.expired": "Ha terminado el plazo para decidir o recoger.",
   "shipments.reason.recalled": "El envío ha sido retirado.",
   "shipments.reason.restored": "Se ha restaurado una copia de seguridad. El envío se comprueba de nuevo.",
-  "shipments.reason.scannerMissing": "No hay ningún escáner listo. El servidor lo intenta de nuevo por sí mismo.",
   "shipments.reason.unchecked": "No se pudo comprobar todo su contenido.",
   "shipments.state": "Eso no encaja con el estado actual del envío. Vuelva a cargar la página.",
   "shipments.tooLarge": "Esta ruta permite como máximo {max, number} MB por envío.",

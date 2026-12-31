@@ -114,7 +114,7 @@ public sealed record CommandProfile
 /// <param name="Id">Kennung aus <see cref="ScannerSettingProblems"/>.</param>
 public sealed record ScannerProblem(string Field, string Id);
 
-/// <summary>Kennungen für <see cref="ScannerProblem.Id"/>. Der Satz dazu steht unter <c>scanner-reasons.&lt;kennung&gt;.text</c>.</summary>
+/// <summary>Kennungen für <see cref="ScannerProblem.Id"/>. In Windfang steht der Satz dazu unter <c>scanners.problem.*</c>.</summary>
 public static class ScannerSettingProblems
 {
     /// <summary>Kennung ungültig.</summary>
@@ -256,7 +256,7 @@ public sealed record ScannerCheck(string Scanner, DateTimeOffset At, bool Ready,
     private bool Passed(ProbeStep step) => Steps.Any(s => s.Step == step && s.Passed);
 }
 
-/// <summary>Warnungen, mit denen ein Scanner weiterarbeitet. Satz und Rat stehen unter <c>scanner-reasons.&lt;kennung&gt;.text</c> und <c>.advice</c>.</summary>
+/// <summary>Warnungen, mit denen ein Scanner weiterarbeitet. In Windfang steht der Satz dazu unter <c>scanners.warning.*</c>.</summary>
 public static class ScannerWarnings
 {
     /// <summary>Signaturen älter als <see cref="ScannerSettings.WarnAge"/>.</summary>
@@ -281,7 +281,7 @@ public static class ScannerWarnings
     public static IReadOnlyList<string> All { get; } = [SignaturesAging, SignatureAgeUnknown, SignaturesUnchanged, SilentLimits, Experimental, Demo];
 }
 
-/// <summary>Gründe für „nicht geprüft“. Fest und nie wiederverwendet. Satz und Rat stehen unter <c>scanner-reasons.&lt;kennung&gt;.text</c> und <c>.advice</c>.</summary>
+/// <summary>Gründe für „nicht geprüft“. Fest und nie wiederverwendet. In Windfang stehen Satz und Rat unter <c>scanners.reason.*</c> und <c>scanners.advice.*</c>.</summary>
 public static class ScannerReasons
 {
     // --- Der Scanner ist gerade nicht brauchbar: wird von selbst wiederholt, niemand darf es übergehen ---

@@ -50,8 +50,8 @@
   "reports.stat.stopped": "Blocked or declined",
   "reports.stat.threats": "{count, plural, =0 {no virus finds} one {# with a virus find} other {# with a virus find}}",
   "reports.stat.unacknowledged": "{count, plural, one {# not acknowledged} other {# not acknowledged}}",
-  "reports.state.available": "Ready",
-  "reports.state.awaitingApproval": "Waits for approval",
+  "reports.state.available": "Ready to collect",
+  "reports.state.awaitingApproval": "Waiting for approval",
   "reports.state.checking": "Being checked",
   "reports.state.collected": "Collected",
   "reports.state.declined": "Declined",
@@ -65,6 +65,6 @@
   "reports.verdict.allowed": "Nothing noticed",
   "reports.verdict.blocked": "Blocked",
   "reports.verdict.none": "Not checked yet",
-  "reports.verdict.notice": "With a remark",
-  "reports.verdict.unchecked": "Not fully checked"
+  "reports.verdict.notice": "Remark",
+  "reports.verdict.unchecked": "Could not be checked"
 }

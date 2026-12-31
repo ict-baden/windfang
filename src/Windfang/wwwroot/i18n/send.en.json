@@ -19,8 +19,8 @@
   "send.file.part": "{done} of {size}",
   "send.hint.empty": "This file is empty.",
   "send.hint.macros": "Files with macros are not allowed here. Better save it without macros.",
-  "send.hint.program": "Programs are not allowed on this route. The check will reject this.",
-  "send.hint.type": "Files ending in {extension} are not on the list of this route. The check will probably reject this.",
+  "send.hint.program": "Programs are not allowed on this route. The check will block this file.",
+  "send.hint.type": "Files ending in {extension} are not on the list of this route. The check will probably block this one.",
   "send.left.minutes": "About {count, plural, one {# minute} other {# minutes}} to go",
   "send.left.soon": "Less than a minute to go",
   "send.needFile": "There is no file yet.",
@@ -71,9 +71,9 @@
   "send.unfinished.ready": "{count, plural, one {The file has} other {All # files have}} arrived. All that is missing is handing in.",
   "send.unfinished.submit": "Hand in now",
   "send.unfinished.text": "Still missing: {names}. Choose the same files again and it goes on where it stopped.",
-  "send.vendor": "Manufacturer’s checksum",
+  "send.vendor": "Vendor’s checksum",
   "send.vendor.example": "SHA-256, 64 characters",
-  "send.vendor.for": "Checksum of the manufacturer for {name}",
-  "send.vendor.help": "Copy it from the manufacturer’s website. If the file does not match, you will hear about it at once.",
+  "send.vendor.for": "Checksum of the vendor for {name}",
+  "send.vendor.help": "Copy it from the vendor’s website. If the file does not match, you will hear about it at once.",
   "send.vendor.invalid": "That is not a SHA-256 checksum: it has 64 characters, 0 to 9 and a to f."
 }

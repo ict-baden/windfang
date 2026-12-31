@@ -79,7 +79,7 @@ public static class ShipmentTransitions
 }
 
 /// <summary>Grund eines Zustands: Textschlüssel mit Werten, dazu die Begründung eines Menschen.</summary>
-/// <param name="Key">Textschlüssel, z. B. <c>shipments.reason.scannerMissing</c>.</param>
+/// <param name="Key">Textschlüssel, z. B. <c>inspection.reason.noScanner</c>.</param>
 public sealed record ShipmentReason(string Key)
 {
     /// <summary>Werte für den Text.</summary>

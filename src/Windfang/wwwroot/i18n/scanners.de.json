@@ -136,6 +136,7 @@
   "scanners.reason.limit-exceeded": "Der Scanner hat aufgehört, bevor er alles gesehen hatte.",
   "scanners.reason.limit-test-missed": "Der Scanner liest große Dateien nicht bis zum Ende.",
   "scanners.reason.limits-silent": "Der Scanner sagt „nichts gefunden“, obwohl er nicht alles gesehen hat.",
+  "scanners.reason.none": "Es ist kein Pflicht-Scanner eingerichtet.",
   "scanners.reason.not-checked": "Die Proben stehen noch aus.",
   "scanners.reason.self-test-missed": "Der Scanner hat den Testvirus nicht gefunden.",
   "scanners.reason.settings": "Die Einstellungen passen nicht mehr zu diesem Server.",

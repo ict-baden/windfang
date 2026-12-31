@@ -76,7 +76,7 @@
   "shipmentlist.state.expired": "已过期",
   "shipmentlist.state.held": "已扣留",
   "shipmentlist.state.recalled": "已撤回",
-  "shipmentlist.state.rejected": "检查未通过",
+  "shipmentlist.state.rejected": "已阻止",
   "shipmentlist.timeline": "历史记录",
   "shipmentlist.vendor.different": "与制造商校验和不一致。",
   "shipmentlist.vendor.same": "与制造商校验和一致。",

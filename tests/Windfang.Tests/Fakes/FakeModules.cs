@@ -474,7 +474,7 @@ public sealed class FakeInspections(IServiceProvider services, TimeProvider time
         if (state != ShipmentState.Checking) return;
         var (next, reason) = worst switch
         {
-            _ when ScannerMissing => (ShipmentState.Held, new ShipmentReason("shipments.reason.scannerMissing") { Hold = HoldKind.Technical }),
+            _ when ScannerMissing => (ShipmentState.Held, new ShipmentReason("inspection.reason.noScanner") { Hold = HoldKind.Technical }),
             Verdict.Blocked => (ShipmentState.Rejected, new ShipmentReason("shipments.reason.blocked")),
             Verdict.Unchecked => (ShipmentState.Held, new ShipmentReason("shipments.reason.unchecked") { Hold = HoldKind.Content }),
             _ => (ShipmentState.AwaitingApproval, (ShipmentReason?)null),

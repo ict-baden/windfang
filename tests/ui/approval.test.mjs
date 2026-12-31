@@ -8,7 +8,7 @@ import { compareChecksum, decisionKind, findingText, openEmergency, statements, 
 import { limits } from '../../src/Windfang/wwwroot/ui/pages/reports.js';
 
 const load = (name) => JSON.parse(readFileSync(new URL(`../../src/Windfang/wwwroot/i18n/${name}.en.json`, import.meta.url), 'utf8'));
-setMessages('en', { ...load('approval'), ...load('findings') });
+setMessages('en', { ...load('approval'), ...load('findings'), ...load('scanners') });
 
 const SHA = 'ab'.repeat(32);
 const scan = (o = {}) => ({ scannerName: 'ClamAV', outcome: 'clean', threat: null, reason: null, signaturesAt: '2026-12-30T04:00:00.000Z', ...o });
@@ -17,8 +17,8 @@ const said = (files, o) => { const s = statements({ files, decisions: [] }, o); 
 
 test('auch bei lauter unauffälligen Dateien steht da, was offen bleibt', () => {
   const s = said([file('a.csv'), file('b.csv', { vendorSha256: SHA })]);
-  assert.match(s.checked, /“ClamAV” read all 2 files completely and found nothing/);
-  assert.match(s.checked, /all 2 files match the rules/);
+  assert.match(s.checked, /“ClamAV” read both files completely and found nothing/);
+  assert.match(s.checked, /both files match the rules/);
   assert.match(s.checked, /One file has exactly the vendor’s checksum/);
   assert.match(s.open, /no vendor’s checksum for one file/);
   assert.match(s.open, /right for your plant/);
@@ -26,15 +26,15 @@ test('auch bei lauter unauffälligen Dateien steht da, was offen bleibt', () => 
 });
 
 test('was nicht geprüft ist, zählt nie als geprüft', () => {
-  const locked = file('p.zap', { verdict: 'unchecked', check: { state: 'done', complete: true, findings: [{ id: 'archive.encrypted', verdict: 'unchecked', path: 'x.zip', values: {} }], scans: [scan({ outcome: 'unchecked', reason: 'scanner.encrypted' })] } });
+  const locked = file('p.zap', { verdict: 'unchecked', check: { state: 'done', complete: true, findings: [{ id: 'archive.encrypted', verdict: 'unchecked', path: 'x.zip', values: {} }], scans: [scan({ outcome: 'unchecked', reason: 'scanners.reason.encrypted' })] } });
   const s = said([locked]);
   assert.equal(s.checked, '');
   assert.match(s.open, /“p.zap”: x.zip: The content is encrypted/);
-  assert.match(s.open, /“ClamAV” could not check “p.zap”. Its content is encrypted/);
+  assert.match(s.open, /“ClamAV” could not check “p.zap”. The content is encrypted/);
   assert.match(said([file('a', { check: { state: 'done', complete: true, findings: [], scans: [] } })]).open, /No virus scanner has answered for “a”/);
   for (const state of ['queued', 'running']) assert.match(said([file('a', { verdict: null, check: { state, complete: false, findings: [], scans: [] } })]).open, /still being checked/);
   assert.match(said([file('a', { check: null, verdict: null })]).open, /still being checked/);
-  assert.equal(said([file('a', { check: { state: 'failed', complete: false, findings: [], scans: [scan({ outcome: 'unchecked', reason: 'scanner.neu' })] } })]).checked, '');
+  assert.equal(said([file('a', { check: { state: 'failed', complete: false, findings: [], scans: [scan({ outcome: 'unchecked', reason: 'scanners.reason.neu' })] } })]).checked, '');
   assert.match(said([file('a', { check: { state: 'done', complete: true, findings: [], scans: [scan({ outcome: 'infected', threat: 'Test' })] } })]).open, /reports a find in “a”: Test/);
   assert.match(said([file('a')], { current: false }).open, /newer virus signatures/);
   assert.match(said([file('a'), locked]).checked, /read 1 of 2 files/);

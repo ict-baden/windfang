@@ -136,6 +136,7 @@
   "scanners.reason.limit-exceeded": "L’analyseur s’est arrêté avant d’avoir tout vu.",
   "scanners.reason.limit-test-missed": "L’analyseur ne lit pas les gros fichiers jusqu’au bout.",
   "scanners.reason.limits-silent": "L’analyseur dit « rien trouvé » alors qu’il n’a pas tout vu.",
+  "scanners.reason.none": "Aucun analyseur obligatoire n’est configuré.",
   "scanners.reason.not-checked": "Les tests n’ont pas encore eu lieu.",
   "scanners.reason.self-test-missed": "L’analyseur n’a pas trouvé le virus de test.",
   "scanners.reason.settings": "Les réglages ne correspondent plus à ce serveur.",

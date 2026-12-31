@@ -17,7 +17,7 @@
   "security.apiClient.expires": "Valid until",
   "security.apiClient.grace": "Previous keys remain valid for",
   "security.apiClient.graceHelp": "Time to enter the new key everywhere. 0 disables the previous keys at once.",
-  "security.apiClient.intro": "With this, other programs use the API: monitoring, scripts, inventory systems.",
+  "security.apiClient.intro": "With this, programs hand in and collect files by themselves, or read data for monitoring and reports.",
   "security.apiClient.key": "Key",
   "security.apiClient.keyOnce": "This key is shown only now. Copy it and keep it in a safe place.",
   "security.apiClient.keySaved": "I have stored the key",

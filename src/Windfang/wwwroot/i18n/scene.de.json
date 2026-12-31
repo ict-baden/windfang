@@ -38,7 +38,7 @@
   "scene.sentence.held.content": "Angehalten. Nicht alles darin ließ sich prüfen, darum entscheidet ein Mensch.",
   "scene.sentence.held.technical": "Angehalten. Die Prüfung kam nicht zu Ende. Der Server versucht es von selbst wieder.",
   "scene.sentence.recalled": "Zurückgezogen. Abholen kann sie niemand mehr.",
-  "scene.sentence.rejected": "Von der Prüfung abgelehnt. Hier kommt sie für niemanden weiter.",
+  "scene.sentence.rejected": "Von der Prüfung gesperrt. Weiter lässt sie niemand.",
   "scene.sentence.uploading.toOffice": "Wird aus der Anlage hereingetragen: {percent}. Gleich danach beginnt die Prüfung.",
   "scene.sentence.uploading.toPlant": "Wird aus dem Büro hereingetragen: {percent}. Gleich danach beginnt die Prüfung.",
   "scene.sign.archive": "Archiv fehlerhaft",

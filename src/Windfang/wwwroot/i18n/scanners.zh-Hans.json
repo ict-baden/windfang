@@ -136,6 +136,7 @@
   "scanners.reason.limit-exceeded": "扫描器在看完全部内容之前就停止了。",
   "scanners.reason.limit-test-missed": "扫描器没有把大文件读到末尾。",
   "scanners.reason.limits-silent": "扫描器没有看全，却报告“未发现威胁”。",
+  "scanners.reason.none": "未设置必需扫描器。",
   "scanners.reason.not-checked": "尚未进行测试。",
   "scanners.reason.self-test-missed": "扫描器没有发现测试病毒。",
   "scanners.reason.settings": "设置已不适用于本服务器。",

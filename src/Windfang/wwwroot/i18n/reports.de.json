@@ -50,9 +50,9 @@
   "reports.stat.stopped": "Gesperrt oder abgelehnt",
   "reports.stat.threats": "{count, plural, =0 {kein Virenfund} one {# mit Virenfund} other {# mit Virenfund}}",
   "reports.stat.unacknowledged": "{count, plural, one {# nicht zur Kenntnis genommen} other {# nicht zur Kenntnis genommen}}",
-  "reports.state.available": "Bereit",
+  "reports.state.available": "Liegt bereit",
   "reports.state.awaitingApproval": "Wartet auf Freigabe",
-  "reports.state.checking": "In Prüfung",
+  "reports.state.checking": "Wird geprüft",
   "reports.state.collected": "Abgeholt",
   "reports.state.declined": "Abgelehnt",
   "reports.state.draft": "Entwurf",
@@ -62,9 +62,9 @@
   "reports.state.rejected": "Gesperrt",
   "reports.truncated": "Diese Seite zeigt die ersten {count, number} von {total, number} Sendungen. In den Dateien CSV und XLSX stehen alle.",
   "reports.unacknowledged": "Das hat noch niemand zur Kenntnis genommen.",
-  "reports.verdict.allowed": "Nichts aufgefallen",
+  "reports.verdict.allowed": "Keine Auffälligkeiten",
   "reports.verdict.blocked": "Gesperrt",
   "reports.verdict.none": "Noch nicht geprüft",
-  "reports.verdict.notice": "Mit Hinweis",
-  "reports.verdict.unchecked": "Nicht ganz geprüft"
+  "reports.verdict.notice": "Hinweis",
+  "reports.verdict.unchecked": "Nicht prüfbar"
 }

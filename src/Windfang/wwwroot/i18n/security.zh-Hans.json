@@ -17,7 +17,7 @@
   "security.apiClient.expires": "有效期至",
   "security.apiClient.grace": "旧密钥继续有效",
   "security.apiClient.graceHelp": "用于在各处更换新密钥的时间。0 表示旧密钥立即失效。",
-  "security.apiClient.intro": "供其他程序使用 API：监控、脚本、资产管理系统。",
+  "security.apiClient.intro": "程序可借此自动投递和领取文件，或读取用于监控和报告的数据。",
   "security.apiClient.key": "密钥",
   "security.apiClient.keyOnce": "此密钥仅现在显示。请复制并妥善保管。",
   "security.apiClient.keySaved": "我已保存密钥",

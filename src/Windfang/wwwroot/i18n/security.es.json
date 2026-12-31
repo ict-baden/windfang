@@ -17,7 +17,7 @@
   "security.apiClient.expires": "Válido hasta",
   "security.apiClient.grace": "Las claves anteriores siguen siendo válidas",
   "security.apiClient.graceHelp": "Tiempo para introducir la clave nueva en todas partes. 0 desactiva las anteriores de inmediato.",
-  "security.apiClient.intro": "Permite que otros programas usen la API: supervisión, scripts, sistemas de inventario.",
+  "security.apiClient.intro": "Permite que los programas entreguen y recojan archivos por sí solos, o que lean datos para supervisión e informes.",
   "security.apiClient.key": "Clave",
   "security.apiClient.keyOnce": "Esta clave solo se muestra ahora. Cópiela y guárdela en un lugar seguro.",
   "security.apiClient.keySaved": "He guardado la clave",

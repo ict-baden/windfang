@@ -38,7 +38,7 @@
   "scene.sentence.held.content": "已扣留。部分内容无法检查，须由人工决定。",
   "scene.sentence.held.technical": "已扣留。检查未能完成，服务器会自动重试。",
   "scene.sentence.recalled": "已撤回，任何人都无法再领取。",
-  "scene.sentence.rejected": "检查未通过。任何人都无法放行。",
+  "scene.sentence.rejected": "被检查阻止。任何人都无法放行。",
   "scene.sentence.uploading.toOffice": "正从生产现场送入：{percent}。随后立即开始检查。",
   "scene.sentence.uploading.toPlant": "正从办公室送入：{percent}。随后立即开始检查。",
   "scene.sign.archive": "压缩包有误",

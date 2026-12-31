@@ -17,7 +17,7 @@
   "security.apiClient.expires": "Gültig bis",
   "security.apiClient.grace": "Bisherige Schlüssel gelten noch",
   "security.apiClient.graceHelp": "Zeit, um den neuen Schlüssel überall einzutragen. 0 schaltet die bisherigen sofort ab.",
-  "security.apiClient.intro": "Damit nutzen andere Programme die API: Überwachung, Skripte, Inventarsysteme.",
+  "security.apiClient.intro": "Damit geben Programme von selbst ab und holen ab, oder sie lesen Daten für Überwachung und Berichte.",
   "security.apiClient.key": "Schlüssel",
   "security.apiClient.keyOnce": "Dieser Schlüssel ist nur jetzt zu sehen. Bitte kopieren und sicher aufbewahren.",
   "security.apiClient.keySaved": "Ich habe den Schlüssel gesichert",

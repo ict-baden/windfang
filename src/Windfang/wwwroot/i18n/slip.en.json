@@ -37,7 +37,7 @@
   "slip.sign.given": "Handed over: name, date, signature",
   "slip.sign.taken": "Received: name, date, signature",
   "slip.state.available": "Approved and ready to be collected",
-  "slip.state.awaitingApproval": "Waits for approval",
+  "slip.state.awaitingApproval": "Waiting for approval",
   "slip.state.checking": "Is being checked",
   "slip.state.collected": "Collected",
   "slip.state.declined": "Declined",

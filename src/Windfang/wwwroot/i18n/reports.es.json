@@ -50,7 +50,7 @@
   "reports.stat.stopped": "Bloqueados o rechazados",
   "reports.stat.threats": "{count, plural, =0 {sin virus detectados} one {# con virus detectado} other {# con virus detectado}}",
   "reports.stat.unacknowledged": "{count, plural, one {# sin tomar nota} other {# sin tomar nota}}",
-  "reports.state.available": "Listo",
+  "reports.state.available": "Listo para recoger",
   "reports.state.awaitingApproval": "Espera aprobación",
   "reports.state.checking": "En comprobación",
   "reports.state.collected": "Recogido",
@@ -62,9 +62,9 @@
   "reports.state.rejected": "Bloqueado",
   "reports.truncated": "Esta página muestra los primeros {count, number} de {total, number} envíos. Los archivos CSV y XLSX los contienen todos.",
   "reports.unacknowledged": "Aún nadie ha tomado nota.",
-  "reports.verdict.allowed": "Sin observaciones",
+  "reports.verdict.allowed": "Nada llamativo",
   "reports.verdict.blocked": "Bloqueado",
   "reports.verdict.none": "Aún sin comprobar",
-  "reports.verdict.notice": "Con observación",
-  "reports.verdict.unchecked": "Sin comprobar del todo"
+  "reports.verdict.notice": "Observación",
+  "reports.verdict.unchecked": "No comprobable"
 }

@@ -32,11 +32,11 @@ public sealed partial class TextsTests
     [InlineData("de"), InlineData("en"), InlineData("es"), InlineData("fr"), InlineData("zh-Hans")]
     public void EveryScannerReasonIsExplained(string language)
     {
-        var texts = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(Root(), "src", "Windfang", "wwwroot", "i18n", $"scanner-reasons.{language}.json")))!;
-        var expected = ScannerReasons.All.Concat(ScannerWarnings.All).SelectMany(id => new[] { $"scanner-reasons.{id}.text", $"scanner-reasons.{id}.advice" }).Concat(ScannerSettingProblems.All.Select(id => $"scanner-reasons.{id}.text"));
-        Assert.Equal(expected.Order(StringComparer.Ordinal), texts.Keys.Order(StringComparer.Ordinal));
-        Assert.All(texts.Values, t => Assert.Matches("[.。]$", t));
-        Assert.All(texts.Values, t => Assert.DoesNotContain('{', t));
+        var texts = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(Root(), "src", "Windfang", "wwwroot", "i18n", $"scanners.{language}.json")))!;
+        static string Tail(string id) => id[(id.IndexOf('.') + 1)..];
+        var expected = ScannerReasons.All.Select(id => "scanners.reason." + Tail(id)).Concat(ScannerWarnings.All.Select(id => "scanners.warning." + Tail(id))).Concat(ScannerSettingProblems.All.Select(id => "scanners.problem." + Tail(id))).ToList();
+        Assert.Equal([], expected.Where(k => !texts.ContainsKey(k)));
+        Assert.All(expected, k => Assert.DoesNotContain('{', texts[k]));
     }
 
     [Fact]

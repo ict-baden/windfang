@@ -208,7 +208,7 @@ A replica stands in for a service, not for tables: queries that join tables of a
 | Module | Text files `i18n/<name>.<language>.json` | Pages and styles |
 |---|---|---|
 | Foundation: `Data`, `Security`, `Audit`, `Operations` | `ui`, `common`, `security`, `settings`, `operations`, `audit`, `alerts`, `event`, `events`, `tasks`, `mail`, `setup` | `pages/{security,operations,audit,setup,about}*.js`, `style.css` |
-| `IctBaden.Inspection` | `findings`, `scanner-reasons` | |
+| `IctBaden.Inspection` | `findings` | |
 | `Vault`, `Shipments` | `vault`, `shipments`, `overview`, `send`, `shipmentlist`, `pickup`, `scene` | `pages/{overview,send,shipments,pickup,windfang-scene}*.js`, `windfang.css` |
 | `Routes`, `Inspection` | `routes`, `inspection`, `scanners`, `filetypes` | `pages/{routes,scanners,filetypes}*.js`, `routes.css` |
 | `Approval`, `Package`, `Reports` | `approval`, `package`, `reports`, `slip` | `pages/{approval,reports,slip}*.js`, `approval.css` |
