@@ -301,21 +301,22 @@ Ein Schnitt durch ein echtes kleines Gebäude, in Übersicht, Einzelansicht und 
 
 | Befehl | Zweck |
 |---|---|
-| `windfang` · `--demo` · `--data` · `--urls` · `--office-urls` · `--plant-urls` | Server |
-| `service install\|uninstall` · `backup` · `restore` · `audit verify` · `--info` · `--version` | Betrieb |
-| `status` | für die Überwachung, auch Scanner und Signaturalter |
-| `scanner test [name]` | Selbsttest und Grenzprobe |
-| `send <datei\|ordner> --server --route --reason [--wait] [--then move\|delete]` | abgeben. Eine Datei zählt erst, wenn sie ruht; `.part` wird übergangen |
-| `fetch --server --route --to <ordner> [--package]` | abholen: als `.part` schreiben, SHA-256 prüfen, umbenennen, bestätigen. Unter Windows bleibt das Internet-Kennzeichen, abschaltbar |
-| `verify <paket>` | signiertes Paket ohne Server prüfen, mit Fingerabdruck des Absenders |
+| `windfang` · `--demo [--language]` · `--data` · `--urls` · `--office-urls` · `--plant-urls` | Server |
+| `service install\|uninstall` · `backup` · `restore` · `certificate` · `admin reset-password` · `audit verify` · `--info` · `--version` | Betrieb |
+| `status [--json]` | für die Überwachung, auch Scanner und Signaturalter |
+| `scanner test [name]` | alle vier Proben |
+| `send <datei\|ordner> --server --route --reason [--subject] [--sha256] [--settle] [--wait [--timeout]] [--then move\|delete]` | abgeben, in Stücken und fortsetzbar. Eine Datei zählt erst, wenn sie ruht; `.part` wird übergangen |
+| `fetch --server --route --to <ordner> [--shipment] [--flat [--replace]] [--package] [--no-mark]` | abholen: als `.part` schreiben, SHA-256 prüfen, umbenennen, bestätigen. Unter Windows bleibt das Internet-Kennzeichen, mit `--no-mark` nicht |
+| `verify <paket> [--fingerprint]` | signiertes Paket ohne Server prüfen, wahlweise gegen einen erwarteten Fingerabdruck |
 
+- `send` und `fetch` nehmen beide `--key-file` und `--ca` (nur diese Zertifikatsstelle gilt). Alle Optionen: `docs/command-line.md`.
 - API-Schlüssel nur aus Datei oder Umgebungsvariable, nie als Argument.
 - Exitcodes: 0 in Ordnung, 1 gescheitert, 2 falscher Aufruf. `status`: 3 Aufmerksamkeit, 4 ernst. `send --wait`: 5 angehalten, 6 abgelehnt.
 - SFTP: Anleitung mit dem OpenSSH des Betriebssystems und einem geplanten `send`.
 
 ## 12. Pakete
 
-MSI und EXE für Windows x64, `tar.gz`, deb und rpm für Linux x64/arm64, Container für amd64/arm64, dazu `SHA256SUMS.txt`, Stückliste und Herkunftsnachweis. Dienst `ictbaden-windfang` unter Windows und Linux. Die Compose-Vorlage verweist auf das offizielle Bild `clamav/clamav`, Zweig 1.4 LTS, mit 4 GB Speicher in einem internen Netz und unserer `clamd`-Vorgabe. ClamAV selbst liefern wir nicht aus.
+MSI und ZIP für Windows x64, `tar.gz`, deb und rpm für Linux x64/arm64, Container für amd64/arm64, dazu `SHA256SUMS.txt`, Stückliste und Herkunftsnachweis. Dienst `ictbaden-windfang` unter Windows und Linux. Die Compose-Vorlage verweist auf das offizielle Bild `clamav/clamav`, Zweig 1.4 LTS, mit 4 GB Speicher in einem internen Netz und unserer `clamd`-Vorgabe. ClamAV selbst liefern wir nicht aus.
 
 ## 13. Sicherheitsregeln
 
@@ -360,28 +361,6 @@ MSI und EXE für Windows x64, `tar.gz`, deb und rpm für Linux x64/arm64, Contai
 | 12 | Dienst startet aus MSI, deb, rpm und Container; `verify` erkennt ein verändertes Paket |
 | 13 | Unabhängige Durchsicht mit Schwerpunkt Freigabestelle, Seiten und Zerleger; Blocker behoben |
 | 14 | Einrichtung nach Anleitung mit ClamAV gemessen; nur die gemessene Zeit steht in der Werbung |
-
-## 16. Arbeitspakete
-
-**Regel:** Jede Datei gehört genau einem Paket. Gemeinsame Dateien (`Contracts.cs` und `Schema.cs` aller Module, `Permissions.cs`, `ModuleCatalog.Order`, `ui/pages.js`, `ui/icons.js`, `docs/error-codes.md`, `THIRD-PARTY-NOTICES.txt`, Projektdateien) legt AP0 vollständig an. Änderungswünsche daran gehen an AP0, das bis zum Schluss zusammenführt.
-
-| Paket | Besitzt | Liefert | Braucht |
-|---|---|---|---|
-| **AP0 Fundament und Verträge** | gemeinsame Dateien, `Core/{Data,Security,Audit,Operations,Common,Hosting}`, `Windfang/Hosting`, `Api/{Security,Operations,Audit}`, `wwwroot/ui` ohne fachliche Seiten, `tests/Windfang.Tests/{Infrastructure,Fakes,Security,Hosting}` | drei Zugänge, Seite an Sitzung und Rechten, Rollen, erneute Anmeldung, alle Verträge und Tabellen, je Modul ein Nachbau im Speicher, leere Seiten und Sprachdateien | – |
-| **AP1 Dateiprüfung** | `IctBaden.Inspection/{Types,Names,Archives,Office,Pdf,Text,Signatures,Worker,Sealing}` samt Tests, `i18n/findings.*` | `IFileInspector`, Hilfsprozess, verschlüsselter Blockstrom mit Position | Abschnitt 3 |
-| **AP2 Scanner** | `IctBaden.Inspection/Scanners` samt Tests und Nachbauten, `packaging/clamav/`, `docs/scanners.md` | `IScanner` für vier Wege, Selbsttest, Grenzprobe | Abschnitt 3 |
-| **AP3 Tresor und Sendungen** | `Core/{Vault,Shipments}`, `Api/{Vault,Shipments}`, ihre Tests | Hochladen, Fortsetzen, Zustände, Zeitleiste, Teilabruf, Fristen | AP0, `Sealing` aus AP1 |
-| **AP4 Strecken und Prüfablauf** | `Core/{Routes,Inspection}`, `Api/{Routes,Inspection}`, `pages/{routes,scanners,filetypes}*.js`, deren `i18n` und Tests | Strecken mit Karte und Assistent, Warteschlange, erneutes Prüfen, Seiten für Scanner und Typen | AP0; Nachbauten für AP1, AP2, AP3 |
-| **AP5 Freigabe, Paket, Nachweis** | `Core/{Approval,Package,Reports}`, `Api/{Approval,Package,Reports}`, `pages/{approval,reports,slip}*.js`, deren `i18n` und Tests, `docs/package-format.md` | Freigabestelle mit `ReleaseTicket`, Vertretung, Notfreigabe, signiertes Paket, Begleitzettel, Nachweis | AP0; Nachbau für AP3 |
-| **AP6 Bild, Menschenseiten, Demo** | `pages/{overview,send,shipments,pickup,windfang-scene}*.js`, `windfang.css`, deren `i18n`, `Core/Demo`, `demo.*.json`, Icon und `docs/assets` | Szene, Übersicht, Abgeben, Sendungen, Abholen, Beispielwerk, Bildschirmfotos | AP0; bis AP3 bis AP5 stehen gegen die Nachbauten |
-| **AP7 Befehle, Pakete, Doku** | `Windfang/Commands`, `packaging/` ohne `clamav/`, `installer/`, `.github/`, `tests/{e2e,ui}`, `docs/` ohne die genannten Dateien, README, CHANGELOG | `send`, `fetch`, `verify`, Installationspakete, CI, Browsertests, Anleitung mit Firewallregeln | AP0; `verify` braucht das Format aus AP5 |
-
-**Reihenfolge**
-
-1. **AP0, AP1 und AP2 beginnen zugleich.** `IctBaden.Inspection/Contracts.cs` ist mit Abschnitt 3 festgelegt und gehört AP1.
-2. **AP3 bis AP7 beginnen, sobald AP0 baut** und die Nachbauten stehen.
-3. **Zusammenführen:** Nachbauten durch echte Module ersetzen, Abnahme 2 bis 8 am ganzen Server.
-4. Unabhängige Durchsicht, Behebung, Veröffentlichung.
 
 ## Belege
 

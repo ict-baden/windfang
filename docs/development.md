@@ -9,7 +9,7 @@ dotnet build Windfang.slnx -c Release
 dotnet run --project src/Windfang -- --demo
 ```
 
-The foundation (data, sign-in, rights, audit log, operation, building blocks of the interface) comes from [Setzerei](https://github.com/ict-baden/setzerei), another project of ICT Baden under the same licence, and keeps its rules. What a module finds and who owns which file is under [Building a module](#building-a-module).
+The foundation (data, sign-in, rights, audit log, operation, building blocks of the interface) comes from [Vorrat](https://github.com/ict-baden/vorrat) and [Setzerei](https://github.com/ict-baden/setzerei), two other projects of ICT Baden under the same licence, and keeps their rules. How a module is built is described under [Building a module](#building-a-module).
 
 The demo opens all three sides on `http://127.0.0.1:9340` (administration), `:9341` (office) and `:9342` (plant), keeps its data in a folder of its own under the temp directory and deletes it at the end. It ignores `windfang.json` and all `WINDFANG_…` variables, so it never touches a real installation. Accounts and password are printed on the console. Its data speak the language of the system; `--language en|de|es|fr|zh-Hans` chooses another one.
 
@@ -64,13 +64,14 @@ They start the latest build from `src/Windfang/bin` on a free port with a data f
 | `WINDFANG_DLL` | path of another `windfang.dll` |
 | `WINDFANG_E2E=required` | fail instead of skipping (used in CI) |
 | `WINDFANG_E2E_PARALLEL=<n>` | test files that run at the same time; one per four processors by default, at least two |
+| `WINDFANG_E2E_CLAMD=tcp://127.0.0.1:3310` | `transfer.test.mjs` uses this real ClamAV on a freshly set up server instead of the simulated scanner |
 | `WINDFANG_E2E_SHOTS=<folder>` | save a picture of every page object at the end |
 
 One of the tests opens all pages in all languages and reports missing texts, horizontal overflow and script errors. A new page belongs in its list (`users.test.mjs` for the administration, `sides.test.mjs` for office and plant); `browser.page({ at: server.officeUrl })` opens another side.
 
 `saving.test.mjs` types into the pages while the answer to saving is held back; a new page that stays open after saving belongs in its list. Helpers in `support.mjs`: `startServer()` with `url` (administration), `officeUrl`, `plantUrl` and `restart()`, which ends the process without warning and starts it again on the same data and address.
 
-`node tools/screenshots/screenshots.mjs <folder>` takes pictures of every page of the demo for a visual check, with `--languages`, `--schemes light,dark`, `--width` and `--full` for whole pages. `product-shots.mjs`, `shrink.py` and `banner.mjs` next to it make the pictures in `docs/assets`; the head of `product-shots.mjs` shows the commands. Every language gets a demo of its own, started with `--language`, so the made-up names fit the interface. In the browser tests the demo is German; `startServer({ demo: true, language: 'en' })` changes that.
+`node tools/screenshots/screenshots.mjs <folder>` takes pictures of every page of the demo for a visual check, with `--languages`, `--schemes light,dark`, `--width`, `--people sender,collector`, `--pages` and `--full` for whole pages. `product-shots.mjs`, `shrink.py` and `banner.mjs` next to it make the pictures in `docs/assets`; the head of `product-shots.mjs` shows the commands. Every language gets a demo of its own, started with `--language`, so the made-up names fit the interface. In the browser tests the demo is German; `startServer({ demo: true, language: 'en' })` changes that.
 
 ### Continuous integration
 
@@ -114,15 +115,15 @@ People never meet across sides. Kestrel marks every connection with the side its
 
 ## Building a module
 
-A module has a folder in `Windfang.Core` and one in `Windfang/Api`. Everything is found by reflection; no central list has to be edited. Contract, tables and registration of all modules of 1.0 exist already.
+A module has a folder in `Windfang.Core` and one in `Windfang/Api`. Everything is found by reflection; no central list has to be edited.
 
 **In the folder `Windfang.Core/<Module>` you find**
 
-| File | Contents | Belongs to |
-|---|---|---|
-| `Contracts.cs` | interfaces, records, topics, error codes, with the rules in the comments | foundation; ask before changing it |
-| `Schema.cs` | migration 1 with all tables, every column explained where it is not obvious | foundation, until the first release |
-| `<Module>Module.cs` | `IModule`: event topics are registered, services are not yet | the module: register its services here |
+| File | Contents |
+|---|---|
+| `Contracts.cs` | interfaces, records, topics, error codes, with the rules in the comments. Other modules rely on it |
+| `Schema.cs` | migration 1 with all tables, every column explained where it is not obvious. Released migrations never change; append new ones |
+| `<Module>Module.cs` | `IModule`: registers services, event topics, tasks and notices |
 
 ### Steps
 
@@ -138,9 +139,9 @@ A module has a folder in `Windfang.Core` and one in `Windfang/Api`. Everything i
    ```
 
    Every endpoint names its side **and** its access, otherwise the server does not start: `.On(…)` or `.OnAllSides()`, and one of `.Require(Permissions.X)`, `.Require(RouteRight.X)`, `.SignedIn()`, `.Anonymous()`. `.Require(RouteRight.X)` only means: has this right on *some* route here. On which one, the service checks.
-3. **Page**: the file in `wwwroot/ui/pages` exists, is registered in `ui/pages.js` and shows a title. Fill it. Building blocks: [`ui/KIT.md`](../src/Windfang/wwwroot/ui/KIT.md) (German).
+3. **Page**: a file in `wwwroot/ui/pages`, registered in `ui/pages.js`. Building blocks: [`ui/KIT.md`](../src/Windfang/wwwroot/ui/KIT.md) (German).
 4. **Texts** in all five languages, in the files of the module (table below). The file name is the first part of every key in it.
-5. **Tests** in `tests/Windfang.Tests/<Module>`, with replicas for the modules that are not there yet.
+5. **Tests** in `tests/Windfang.Tests/<Module>`, with replicas for the modules that are not part of the test.
 
 ### What there is to use
 
@@ -153,7 +154,7 @@ A module has a folder in `Windfang.Core` and one in `Windfang/Api`. Everything i
 | Event topics | `services.AddEventTopic("name", permission)`, then `IEventHub.Publish`; inside a transaction `PublishAfter(tx, …)`, which waits for the commit. An `EventScope` limits who receives it; `EventScope.RouteId` sends it to everybody who has a right on that route |
 | Events of the server | `IEventLog.WriteAsync(new OperationalEvent(…))`; texts `event.<type>` and `events.type.<type>`. Alert rules pick them up by themselves; `services.AddEventTypes("name")` lets people choose them before they happen for the first time |
 | Notices | `services.AddNoticeSource<T>()`; critical and warning ones also set the exit code of `windfang status` |
-| Mail | `IOutbox.EnqueueAsync(tx, new MailMessage { …, LinkSide = Side.Plant })`; the link leads to the public address of that side (`GeneralSettings.UrlOf`) |
+| Mail | `IMailQueue.EnqueueAsync(tx, new MailMessage { …, LinkSide = Side.Plant })`; the link leads to the public address of that side (`GeneralSettings.UrlOf`) |
 | Metrics | `services.AddMetricSource<T>()`, names start with `windfang_` |
 | Encrypted columns | `services.AddSecretColumn(table, column)`, values through `ISecretProtector`, so that the server notices a wrong master key |
 | First steps | `services.AddSetupStep<T>()` with `ISetupStep`: id, order, link, state (`open`, `done`, `waiting`). Texts `setup.step.<id>`, `.text`, optionally `.waiting` |
@@ -198,26 +199,22 @@ General permissions (`Permissions`) count only in the administration. On the off
 await using var server = await WindfangFixture.StartAsync(kind, services: s => s.AddFakeVault().AddFakeShipments().AddFakeApprovals());
 ```
 
-`AddFakeModules()` adds all of them, `AddFakeRoutes`, `AddFakeVault`, `AddFakeShipments`, `AddFakeInspections`, `AddFakeApprovals`, `AddFakePackages` and `AddFakeEvidence` single ones. Leave out the module you are building. `FakeInspector` and `FakeScanner` stand in for the inspection engine. `ContractTests` shows a shipment travelling through all of them.
+`AddFakeModules()` adds all of them, `AddFakeRoutes`, `AddFakeVault`, `AddFakeShipments`, `AddFakeInspections`, `AddFakeApprovals`, `AddFakePackages` and `AddFakeEvidence` single ones. Leave out the module under test. `WholeFlowTests` runs with all real modules. `FakeInspector` and `FakeScanner` stand in for the inspection engine. `ContractTests` shows a shipment travelling through all of them.
 
 A replica stands in for a service, not for tables: queries that join tables of another module need rows, for example from `CreateRouteAsync`.
 
-### Who owns which file
+### Where things are
 
-Every file belongs to one package, so that people can work at the same time. Section 16 of [`ARCHITEKTUR.md`](../ARCHITEKTUR.md) describes the packages. Shared files belong to the foundation (AP0): `Contracts.cs`, `Schema.cs`, `Permissions.cs`, `ModuleCatalog`, `ui/pages.js`, `ui/icons.js`, `ui/style.css`, `docs/error-codes.md`, `THIRD-PARTY-NOTICES.txt`, project files.
-
-| Package | Text files `i18n/<name>.<language>.json` | Pages and styles |
+| Module | Text files `i18n/<name>.<language>.json` | Pages and styles |
 |---|---|---|
-| AP0 | `ui`, `common`, `security`, `settings`, `operations`, `audit`, `alerts`, `event`, `events`, `tasks`, `mail`, `setup` | `pages/{security,operations,audit,setup,about}*.js`, `style.css` |
-| AP1, AP2 | `findings`, `scanner-reasons` | |
-| AP3 | `vault`, `shipments` | |
-| AP4 | `routes`, `inspection`, `scanners`, `filetypes` | `pages/{routes,scanners,filetypes}*.js`, `routes.css` |
-| AP5 | `approval`, `package`, `reports`, `slip` | `pages/{approval,reports,slip}*.js`, `approval.css` |
-| AP6 | `overview`, `send`, `shipmentlist`, `pickup`, `scene`, `demo` | `pages/{overview,send,shipments,pickup,windfang-scene}*.js`, `windfang.css` |
+| Foundation: `Data`, `Security`, `Audit`, `Operations` | `ui`, `common`, `security`, `settings`, `operations`, `audit`, `alerts`, `event`, `events`, `tasks`, `mail`, `setup` | `pages/{security,operations,audit,setup,about}*.js`, `style.css` |
+| `IctBaden.Inspection` | `findings`, `scanner-reasons` | |
+| `Vault`, `Shipments` | `vault`, `shipments`, `overview`, `send`, `shipmentlist`, `pickup`, `scene` | `pages/{overview,send,shipments,pickup,windfang-scene}*.js`, `windfang.css` |
+| `Routes`, `Inspection` | `routes`, `inspection`, `scanners`, `filetypes` | `pages/{routes,scanners,filetypes}*.js`, `routes.css` |
+| `Approval`, `Package`, `Reports` | `approval`, `package`, `reports`, `slip` | `pages/{approval,reports,slip}*.js`, `approval.css` |
+| `Demo` | `demo` | |
 
-A module also adds keys to files of the foundation where a common page looks for them: `audit.action.*`, `audit.target.*`, `audit.field.*`, `event.*`, `events.type.*`, `tasks.*`, `setup.step.*`, `settings.*`. Keep the files sorted by key; then two packages rarely touch the same line. The error texts of all modules are written already.
-
-The setup guide expects two more steps, whose texts exist: `scanners` (order 20, link `#/scanner`) and `route` (order 30, link `#/strecken`), both from AP4.
+A module also adds keys to files of the foundation where a common page looks for them: `audit.action.*`, `audit.target.*`, `audit.field.*`, `event.*`, `events.type.*`, `tasks.*`, `setup.step.*`, `settings.*`. Keep the files sorted by key.
 
 ### Database
 

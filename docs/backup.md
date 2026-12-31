@@ -10,7 +10,7 @@ windfang backup --output /mnt/backup/monday.zip
 windfang backup --include-key --output …         # with the master key; keep this file safe
 ```
 
-The command works while the server runs. It takes a consistent copy, checks it and packs it together with a checksum. The certificate authority for the office and the plant side is part of the file. **The contents of the vault are not.** An existing file is never overwritten. If the server uses another data folder, add `--data <folder>`. Copying `windfang.db` by hand while the server runs does not give a usable backup.
+The command works while the server runs. It takes a consistent copy, checks it and packs it together with a checksum. The certificate authority for the office and the plant side is part of the file. **The contents of the vault are not:** the files of the shipments stay in the folder `tresor` (or `vaultFolder`), see [below](#the-files-of-the-shipments). An existing file is never overwritten. If the server uses another data folder, add `--data <folder>`. Copying `windfang.db` by hand while the server runs does not give a usable backup.
 
 Before an update changes the structure of the database, the server makes a backup by itself (`vor-aktualisierung-….zip`) and keeps the last three.
 
@@ -30,7 +30,18 @@ The command checks the file completely before it touches anything. The present d
 
 **The old state comes back completely.** Users, roles, API keys and passwords that were removed or changed after the backup are valid again. Go through them after every restore, and withdraw again what had been withdrawn.
 
-**The files of the shipments are not part of a backup.** They lie encrypted in the vault (`tresor`, or `vaultFolder`), are meant for days, not for years, and their keys are in the database. If the folder still exists, leave it where it is. If it is lost, open shipments have to be sent again; checksums, findings, decisions and the audit log are in the database and come back.
+### The files of the shipments
+
+They are not part of a backup. They lie encrypted in the vault (`tresor`, or `vaultFolder`), are meant for days, not for years, and their keys are in the database. If the folder still exists, leave it where it is: a restored database finds its files there again.
+
+After a restore
+
+- open shipments are held and checked again, and a person approves them again where the route asks for it. No mails are sent about the old state;
+- a shipment whose files are missing expires. It has to be handed in again; its checksums, findings, decisions and the audit log are in the database and come back;
+- files in the vault that the restored database does not know stay for 30 days, in case you restore a newer backup after all. Then they are removed;
+- new shipments get numbers from the next full thousand on, so no number that is already printed on a slip appears twice.
+
+**What has been deleted stays in older backups.** When the contents of a shipment are deleted, their key is destroyed in the database. A backup made before still contains that key, encrypted with the master key. This only matters to somebody who also has the master key and a copy of the vault from that time.
 
 ## PostgreSQL
 
@@ -59,7 +70,7 @@ Restore it from time to time into an empty folder and start it on another port:
 ```bash
 windfang restore monday.zip --data ./check
 windfang audit verify --data ./check
-windfang --data ./check --urls http://127.0.0.1:9399 --client-urls none
+windfang --data ./check --urls http://127.0.0.1:9399 --office-urls none --plant-urls none
 ```
 
 This test server acts like the real one: it sends mails and calls webhooks. Separate it from the network before you start it.

@@ -1,6 +1,6 @@
 # Foundation API
 
-The part of the HTTP API that every page and every module relies on: setup, sign-in, the current user, users, groups, roles, permissions, sessions, API clients, audit log, settings, events, notices, tasks and server information. The user interface uses nothing else. The machine-readable form is generated at `/api/v1/openapi.json`.
+The part of the HTTP API that every page and every module relies on: setup, sign-in, the current user, users, groups, roles, permissions, sessions, API clients, audit log, settings, events, notices, tasks and server information. What concerns shipments, routes and scanners is listed in [section 19](#19-shipments-routes-and-scanners). The user interface uses nothing else than this API. The machine-readable form is generated at `/api/v1/openapi.json`, for each side its own part.
 
 ## 1. Conventions
 
@@ -365,3 +365,26 @@ How to set them up: [sign-in.md](sign-in.md).
 - `POST /providers/{id}/sync` → result of the comparison; 409 `security.syncRunning`.
 - `GET /providers/{id}/callback-url` → `{ "urls": { "office", "plant", "management" } }`, `null` while the public address of a side is not set. `GET /providers/{id}/directory-groups?q=` searches the directory (LDAP).
 - `GET /providers/{id}/groups`, `POST /providers/{id}/groups` `{ "externalId", "name", "roleIds" }`, `DELETE /providers/{id}/groups/{groupId}`: linked groups.
+
+## 19. Shipments, routes and scanners
+
+An overview; fields and answers are in `/api/v1/openapi.json`. The rights are [rights on routes](development.md#rights-on-routes), not general permissions, unless noted. A shipment somebody must not see is a 404.
+
+| Request | Side | Right |
+|---|---|---|
+| `GET /routes/mine` | office, plant | – |
+| `POST /shipments` · `PUT`, `DELETE /shipments/{id}` (draft) · `POST /shipments/{id}/submit` | where the route begins | `send` |
+| `POST /shipments/{id}/files` · `PUT`, `DELETE /shipments/{id}/files/{n}` | where the route begins | `send` |
+| `GET`, `PATCH /shipments/{id}/files/{n}/content?offset=` (pieces of raw bytes, header `X-Content-SHA256`) | where the route begins | `send` |
+| `POST /shipments/{id}/recall` | office, plant | `send` for one's own, `approve` for what lies ready |
+| `GET /shipments`, `/shipments/{id}`, `/shipments/{id}/slip` | all | what one may see |
+| `GET /approval`, `/approval/{id}` | as the route says | `approve`, `inspect` or `emergency` |
+| `POST /shipments/{id}/approve`, `/decline`, `/emergency` (with `version`), `/acknowledge` | as the route says | `approve` or `emergency` |
+| `POST /shipments/{id}/exception` (with `version`), `/recheck` | as the route says | `inspect` |
+| `GET`, `POST /approval/deputies` · `DELETE /approval/deputies/{id}` · `GET /approval/deputies/candidates` | office, plant | `approve` |
+| `GET /pickup` · `GET /shipments/{id}/files/{n}/download` (with `Range`, `ETag` is the SHA-256) · `GET /shipments/{id}/package` | where the route ends | `collect` |
+| `POST /pickups/{id}/confirm` with `fileId` and `sha256` | where the route ends | `collect` |
+| `GET /package/identity` (fingerprint for [signed packages](package-format.md)) | all | – |
+| `/routes`, `/routes/{id}/roles`, `/file-types`, `/scanners`, `/reports`, `/vault` | administration | general permissions |
+
+API clients can hand in and collect, never decide.

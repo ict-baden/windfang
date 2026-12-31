@@ -28,18 +28,31 @@ What is missing or different than you might expect. Windfang stands at a sensiti
 - **ClamAV checks nothing above 2 GB.** Such files are held, unless another required scanner can handle them, and they can never pass without a person. The limits ClamAV keeps quiet about are described in [scanners.md](scanners.md#what-clamav-keeps-quiet-about).
 - **Projects of controllers:** the container is recognised, the contents are not judged. A manipulated project can use weaknesses of the engineering tool that opens it, or simply contain a wrong program.
 - **RAR, CAB and ISO** are recognised but not opened, so they count as not checked. The same goes for everything encrypted and for unknown types. A person can pass them on with a reason if the route allows that.
+- **Scripts** (`.ps1`, `.bat`, `.vbs` and others) are always blocked; no route can allow them.
+- **Programs that carry a ZIP file inside**, such as self-extracting installers, and **saved e-mails** (`.eml`, `.mbox`) are always held, even where programs are allowed: nobody looks inside.
+- **7z files** are held if they use a method the check cannot read, for example files that are only stored. Files without the usual entries about their parts, which 7-Zip itself does not write, can be held or blocked by mistake.
 - **Old PowerPoint files** (`.ppt`) are never checked for macros completely, and DDE links in `.xlsb` are not found.
 - **PDF:** object streams with LZW or a predictor cannot be read and count as not checked.
 - **GZ files with several parts**, as `bgzip` writes them, are blocked, because data behind the end of an archive is a well-known hiding place.
 - **Signatures** are checked for Windows programs (EXE, DLL, SYS), not for MSI packages. *Signed* means where a file comes from and that it is unchanged, not that it is harmless. Without internet access, revoked certificates are not noticed.
 - **On Linux** the root certificates of Microsoft are missing in the system. Correctly signed programs from Microsoft therefore appear as *publisher not known here* until you enter their certificate at the route.
 - **The process that opens foreign files** gets no keys, no paths and no settings, and its memory and time are limited. But it runs under the same account as the server and is not a full sandbox.
-- **Scanners on the command line and Defender** need the file unencrypted on the disk for the time of the check.
+- **If the check of a file itself fails** because of time, memory or a crash, the shipment is held for a technical reason. The server tries again, at last every six hours, and nobody can override that. A longer time limit on the route often helps; otherwise the sender recalls the shipment.
+- **Scanners on the command line and Defender** need the file unencrypted on the disk for the time of the check. Under Windows, older scanners cannot open it if the data folder has a very long path (more than about 215 characters). The result is then *not checked*, without a message of its own about the path.
+
+## Shipments and approval
+
+- **A shipment** holds at most 200 files and no two whose names differ only in upper and lower case, because Windows could not store them next to each other.
+- **Four eyes and API keys:** if somebody hands in with an API key they know and then approves as a person, Windfang cannot tell that it was the same one. Give keys to programs, not to people who approve.
+- **A later check** can notice something in a shipment that was released without a person. If it still lies ready, it waits for an approval again. If it has been collected already, it stays *collected*, but cannot be collected a second time; hand it in again if somebody needs it.
+- **The slip inside a signed package** is in the default language of the server, not in that of the person who collects.
 
 ## Operation
 
-- **One server.** There is no high availability. SQLite is for exactly one server; a second one on the same data folder refuses to start. Several servers need PostgreSQL, the same master key, the same vault folder and the same folder `zertifikate`.
+- **One server.** There is no high availability. SQLite is for exactly one server; a second one on the same data folder refuses to start. Several servers need PostgreSQL, the same master key, the same vault folder and the same folder `zertifikate`. We have not tried that with shipments: every server tests the scanners itself, and the page shows the result that came last.
 - **Backups do not contain the vault.** After a loss open shipments have to be handed in again. See [backup.md](backup.md#restore).
+- **Memory** grows with the number of uploads at the same time. In our test, 16 at once took between 600 and 950 MB; afterwards we reduced the share for uploads and did not measure again. A single upload of 10 GB stayed below 300 MB.
+- **Deleted keys** can remain for some hours in the write-ahead log of SQLite and in older backups, encrypted with the master key. PostgreSQL decides itself when it overwrites deleted rows.
 - **PostgreSQL** is tested with version 18.
 - **Linux** needs glibc 2.28 or newer; tested on Debian 13, Ubuntu 24.04, Fedora 45 and CentOS Stream 10. Alpine Linux (musl) does not work.
 - **No package source:** there is no apt or dnf repository. An update means installing the newer file.
