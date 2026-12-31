@@ -28,7 +28,7 @@ These files lie on the same computer as the database. Copy the folder `backup` o
 
 The command checks the file completely before it touches anything. The present database is kept in `backup` as `vor-wiederherstellung-….db`; if a step fails, it stays in use. At the next start the server cleans up what belonged to the old state: all sessions end, so everybody signs in again. If the backup contains the key, the key is restored too; otherwise a note says whether the present key fits. The certificate authority comes back as well, because the computers trust that one: if the new server has already created an authority of its own, it is moved to `backup`. Without the matching key the authority cannot be opened and the server does not start. A backup of a newer version is refused: update Windfang first.
 
-**The old state comes back completely.** Users, roles, API keys and passwords that were removed or changed after the backup are valid again. Go through them after every restore, and withdraw again what had been withdrawn.
+**The old state comes back,** with the exceptions [below](#the-files-of-the-shipments). Users, roles, API keys and passwords that were removed or changed after the backup are valid again. Go through them after every restore, and withdraw again what had been withdrawn.
 
 ### The files of the shipments
 
@@ -36,7 +36,9 @@ They are not part of a backup. They lie encrypted in the vault (`tresor`, or `va
 
 After a restore
 
-- open shipments are held and checked again, and a person approves them again where the route asks for it. No mails are sent about the old state;
+- open shipments are held and checked again, also those that were ready to be collected. Approvals and exceptions given before no longer count: a person decides again, except where the route needs no approval. No mails are sent about the old state;
+- shipments that were handed in after the backup are not in it. Their files have to be handed in again;
+- what was collected after the backup is ready once more. `windfang fetch` notices that it already has the files;
 - a shipment whose files are missing expires. It has to be handed in again; its checksums, findings, decisions and the audit log are in the database and come back;
 - files in the vault that the restored database does not know stay for 30 days, in case you restore a newer backup after all. Then they are removed;
 - new shipments get numbers from the next full thousand on, so no number that is already printed on a slip appears twice.

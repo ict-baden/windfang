@@ -22,6 +22,25 @@ export const stateName = (state) => t('shipmentlist.state.' + state);
 /** Farbplatz und Symbol je Urteil. */
 export const VERDICT_LOOK = { allowed: { tone: 'good', icon: 'check' }, notice: { tone: 'warning', icon: 'info' }, unchecked: { tone: 'warning', icon: 'help' }, blocked: { tone: 'critical', icon: 'block' } };
 
+/**
+ * Wie etwas Bereitliegendes oder Abgeholtes durchgekommen ist (ReleaseForm auf dem Server). „Geprüft und freigegeben“ steht nur dort, wo beides stimmt; Mail, Begleitzettel und „windfang verify“
+ * benutzen dieselben Sätze.
+ */
+const RELEASE_LOOK = { approved: ['good', 'check'], automatic: ['good', 'check'], emergency: ['warning', 'stamp'], exception: ['warning', 'info'], emergencyException: ['warning', 'info'], outdated: ['warning', 'info'] };
+
+/** Der Satz dazu mit Farbplatz und Symbol; null, solange nichts herausgegeben ist. */
+export const releaseOf = (s) => (RELEASE_LOOK[s.release] ? { text: t('approval.release.' + s.release), tone: RELEASE_LOOK[s.release][0], icon: RELEASE_LOOK[s.release][1] } : null);
+
+/** Dasselbe in zwei, drei Wörtern. */
+const releaseName = (s) => (RELEASE_LOOK[s.release] ? t(`approval.release.${s.release}.short`) : stateName(s.state));
+
+/** Dateien, die sich nicht vollständig prüfen ließen, als Aufzählung; leer, wenn es keine gibt. */
+export function uncheckedNames(s, max = 3) {
+  const names = (s.files || []).filter(f => f.verdict === 'unchecked').map(f => f.name);
+  const shown = names.slice(0, max).join(', ');
+  return names.length > max ? t('pickup.unchecked.more', { names: shown, count: names.length - max }) : shown;
+}
+
 const RANK = ['allowed', 'notice', 'unchecked', 'blocked'];
 const worse = (a, b) => (RANK.indexOf(b) > RANK.indexOf(a) ? b : a);
 
@@ -176,8 +195,8 @@ export function sentenceOf(s, o = {}) {
   switch (s.state) {
     case 'draft': return o.uploading ? t(`${base}uploading.${way(s)}`, { percent: fmt.percent(o.progress || 0) }) : t(base + 'draft');
     case 'checking': return t(base + 'checking');
-    case 'awaitingApproval': return t(base + 'awaitingApproval', { since: sinceText(s.stateSince, now) });
-    case 'available': return s.expiresAt ? t(`${base}available.${way(s)}`, { until: fmt.date(s.expiresAt) }) : t(`${base}availableNow.${way(s)}`);
+    case 'awaitingApproval': return t(base + 'awaitingApproval' + ((s.verdict ?? verdictOf(s)) === 'unchecked' ? '.excepted' : ''), { since: sinceText(s.stateSince, now) });
+    case 'available': return s.expiresAt ? t(`${base}available.${way(s)}`, { release: releaseName(s), until: fmt.date(s.expiresAt) }) : t(`${base}availableNow.${way(s)}`, { release: releaseName(s) });
     case 'collected': return t(`${base}collected.${way(s)}`, { when: fmt.dateTimeShort(s.stateSince) });
     case 'held': return s.stateReason?.hold === 'content' ? t(base + 'held.content') : t(base + 'held.technical');
     case 'rejected': return t(base + 'rejected');

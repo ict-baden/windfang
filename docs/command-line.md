@@ -59,7 +59,7 @@ windfang send <file or folder> --server <url> --route <name> --reason <text>
 | Option | |
 |---|---|
 | `--reason <text>` | what the files are for. Whoever approves decides by this. |
-| `--subject <text>` | title of the shipment; by default the name of the file or folder |
+| `--subject <text>` | title of the shipment; by default the name of the file or folder. A folder with more than 200 files becomes several shipments, numbered (1/3), (2/3) … |
 | `--then move` | afterwards move the files into `sent/<number>` next to them |
 | `--then delete` | afterwards delete them |
 | `--wait` | wait until the shipment is ready, held or refused |
@@ -77,7 +77,7 @@ windfang fetch --to <folder> --server <url> --route <name>
 | Option | |
 |---|---|
 | `--to <folder>` | an existing folder. Every shipment gets a folder with its number in it. |
-| `--shipment <number>` | only this one, also if it was collected before |
+| `--shipment <number>` | only this one, also if it was collected before. If its folder is still there with the same contents, that counts as done. |
 | `--flat` | files directly into the folder |
 | `--replace` | with `--flat`: overwrite existing files |
 | `--package` | the signed package instead of the single files |
@@ -89,7 +89,7 @@ windfang fetch --to <folder> --server <url> --route <name>
 windfang verify <package> [--fingerprint <fingerprint>]
 ```
 
-Checks a signed package from the beginning to the end without unpacking it, and shows the shipment, the decisions, all files with their SHA-256 and the fingerprint of the server that signed it. With `--fingerprint` it also has to be this server; spaces do not matter. Exit code 0 only if everything is right.
+Checks a signed package from the beginning to the end without unpacking it, and shows the shipment, how it got through (*Durchgang*), the decisions, all files with their SHA-256 and the fingerprint of the server that signed it. With `--fingerprint` it also has to be this server; spaces do not matter. Exit code 0 only if everything is right.
 
 ## windfang status
 

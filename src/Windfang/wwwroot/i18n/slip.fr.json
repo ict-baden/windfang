@@ -36,7 +36,7 @@
   "slip.scan.unchecked": "« {scanner} » n’a pas pu contrôler ce fichier.",
   "slip.sign.given": "Remis : nom, date, signature",
   "slip.sign.taken": "Reçu : nom, date, signature",
-  "slip.state.available": "Approuvé et prêt à être retiré",
+  "slip.state.available": "Prêt à être retiré",
   "slip.state.awaitingApproval": "Attend l’approbation",
   "slip.state.checking": "En cours de contrôle",
   "slip.state.collected": "Retiré",

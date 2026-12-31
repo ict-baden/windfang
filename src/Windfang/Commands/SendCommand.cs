@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Windfang.Core;
 using Windfang.Core.Data;
+using Windfang.Core.Shipments;
 
 namespace Windfang.Commands;
 
@@ -57,6 +58,9 @@ internal sealed class SendCommand(RemoteServer server, ITexts texts, TextWriter 
     /// <summary>Ergebnis bei <c>--wait</c>.</summary>
     public const int Held = 5, Rejected = 6;
 
+    /// <summary>So lang darf ein Betreff auf dem Server sein.</summary>
+    private const int MaxSubject = 200;
+
     private const int Chunk = 16 * 1024 * 1024, SmallestChunk = 1024 * 1024;
 
     /// <summary>So oft darf dasselbe Stück beschädigt ankommen.</summary>
@@ -92,22 +96,70 @@ internal sealed class SendCommand(RemoteServer server, ITexts texts, TextWriter 
         var route = await server.RouteAsync(options.Route, "send", ct);
         if (route.State is "paused") throw new ConfigurationException($"Die Strecke „{route.Name}“ ist angehalten und nimmt gerade nichts an.");
         var subject = options.Subject ?? (isFolder && files.Count > 1 ? Path.GetFileName(source) : Path.GetFileName(files[0].Path));
+        var parts = Split(files);
+        if (parts.Count > 1) output.WriteLine($"{ConsoleText.Amount(files.Count, files.Sum(f => f.Length))} passen nicht in eine Sendung (höchstens {ShipmentService.MaxFiles}, und jeder Name nur einmal). Es werden {parts.Count}.");
+        var done = new List<RemoteShipment>();
+        foreach (var part in parts)
+        {
+            try
+            {
+                var shipment = await HandInAsync(route, parts.Count == 1 ? subject : Numbered(subject, done.Count + 1, parts.Count), part, options, ct);
+                done.Add(shipment);
+                output.WriteLine($"Abgegeben: {shipment.Number}, {ConsoleText.Amount(part.Count, part.Sum(f => f.Length))}, Strecke „{route.Name}“.");
+                TidyUp(part, home, shipment.Number, options.Then); // gleich, damit nach einer Störung nur der Rest noch einmal kommt
+            }
+            catch when (done.Count > 0 && done.Count < parts.Count)
+            {
+                warnings.WriteLine($"Von {parts.Count} Sendungen {(done.Count == 1 ? "ist 1" : $"sind {done.Count}")} abgegeben: {string.Join(", ", done.Select(s => s.Number))}. Der Rest liegt noch in {home}.");
+                throw;
+            }
+        }
+        if (options.Wait is not { } wait) return 0;
+        var (since, result) = (Stopwatch.StartNew(), 0);
+        foreach (var shipment in done) result = Math.Max(result, await WaitAsync(shipment, wait, since, ct)); // bei mehreren zählt das Ernsteste
+        return result;
+    }
+
+    /// <summary>
+    /// Verteilt die Dateien auf so wenige Sendungen wie möglich: In eine passen <see cref="ShipmentService.MaxFiles"/>, und Namen, die sich nur in Groß- und Kleinschreibung unterscheiden,
+    /// vertragen sich nicht, weil sie unter Windows dieselbe Datei wären.
+    /// </summary>
+    private static List<List<LocalFile>> Split(IReadOnlyList<LocalFile> files)
+    {
+        var parts = new List<(List<LocalFile> Files, HashSet<string> Names)>();
+        foreach (var file in files)
+        {
+            var name = NameKey.Of(Path.GetFileName(file.Path));
+            var part = parts.FirstOrDefault(p => p.Files.Count < ShipmentService.MaxFiles && !p.Names.Contains(name));
+            if (part.Files is null) parts.Add(part = ([], new HashSet<string>(StringComparer.Ordinal)));
+            part.Files.Add(file);
+            part.Names.Add(name);
+        }
+        return [.. parts.Select(p => p.Files)];
+    }
+
+    /// <summary>„Messwerte (2/3)“; der Betreff bleibt dabei so kurz, wie der Server ihn annimmt.</summary>
+    private static string Numbered(string subject, int number, int count)
+    {
+        var suffix = $" ({number}/{count})";
+        return (subject.Length + suffix.Length <= MaxSubject ? subject : subject[..(MaxSubject - suffix.Length)]) + suffix;
+    }
+
+    /// <summary>Eine Sendung: anlegen, hochladen, vergleichen, abschicken. Scheitert etwas, bleibt auf dem Server nichts davon.</summary>
+    private async Task<RemoteShipment> HandInAsync(RemoteRoute route, string subject, IReadOnlyList<LocalFile> files, SendOptions options, CancellationToken ct)
+    {
         var shipment = RemoteShipment.Of(await server.RetryAsync(() => server.PostAsync("shipments", new { routeId = route.Id, subject, purpose = options.Reason }, ct), ct));
         try
         {
             var sent = new List<string>();
             foreach (var file in files) sent.Add(await UploadAsync(shipment, sent.Count + 1, file, options.VendorSha256, ct));
-            shipment = await SubmitAsync(shipment, sent, ct);
+            return await SubmitAsync(shipment, sent, ct);
         }
         catch
         {
             await DiscardAsync(shipment);
             throw;
         }
-        output.WriteLine($"Abgegeben: {shipment.Number}, {ConsoleText.Amount(files.Count, files.Sum(f => f.Length))}, Strecke „{route.Name}“.");
-
-        TidyUp(files, home, shipment.Number, options.Then);
-        return options.Wait is { } wait ? await WaitAsync(shipment, wait, ct) : 0;
     }
 
     /// <summary>Dateien, an denen niemand mehr schreibt. Was sich noch ändert, bleibt für den nächsten Lauf liegen; eine einzeln genannte Datei wird abgewartet.</summary>
@@ -280,9 +332,8 @@ internal sealed class SendCommand(RemoteServer server, ITexts texts, TextWriter 
         }
     }
 
-    private async Task<int> WaitAsync(RemoteShipment shipment, TimeSpan wait, CancellationToken ct)
+    private async Task<int> WaitAsync(RemoteShipment shipment, TimeSpan wait, Stopwatch since, CancellationToken ct)
     {
-        var since = Stopwatch.StartNew();
         var said = "";
         for (var pause = 1.0; ; pause = Math.Min(15, pause * 1.5))
         {

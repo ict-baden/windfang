@@ -1,5 +1,5 @@
 {
-  "pickup.about": "此侧可领取的内容，均已检查并获批准。",
+  "pickup.about": "此侧可领取的内容。每张卡片都注明其检查和放行情况。",
   "pickup.again": "再次领取",
   "pickup.all": "{count, plural, other {领取全部 # 个文件}}",
   "pickup.earlier": "之前已领取",
@@ -11,10 +11,12 @@
   "pickup.left.hours": "{count, plural, other {还剩 # 小时}}",
   "pickup.left.over": "已到期",
   "pickup.none": "目前没有可领取的内容",
-  "pickup.none.text": "一旦有内容获批准，就会自动显示在这里。",
+  "pickup.none.text": "一旦有内容就绪，就会自动显示在这里。",
   "pickup.one": "领取",
   "pickup.package": "用于 U 盘的打包文件",
   "pickup.package.help": "打包文件带有签名。在没有连接的电脑上，用“windfang verify”可查看内容是否被改动。",
   "pickup.started": "浏览器正在保存文件。",
-  "pickup.started.many": "浏览器正在保存文件。如询问是否允许下载多个文件，请选择允许。"
+  "pickup.started.many": "浏览器正在保存文件。如询问是否允许下载多个文件，请选择允许。",
+  "pickup.unchecked": "涉及：{names}",
+  "pickup.unchecked.more": "{names} 等另外 {count, number} 个"
 }

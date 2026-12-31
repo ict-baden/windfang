@@ -25,7 +25,7 @@ internal static class ShipmentStore
 
     /// <summary>
     /// Wer eine Sendung sieht: ihr Absender auf der Seite, auf der er abgibt; ab dem Abschicken, wer an ihrer Strecke entscheiden darf oder sie lesen darf; wer abholen darf, sobald sie bereitliegt,
-    /// und danach, wenn er sie wirklich geholt hat (ein späterer Fund geht ihn an). Entwürfe sind Sache des Absenders. Der Server selbst sieht alles.
+    /// und danach, wenn er sie wirklich geholt hat oder ein Programm es für seine Seite getan hat (ein späterer Fund geht ihn an). Entwürfe sind Sache des Absenders. Der Server selbst sieht alles.
     /// </summary>
     public static (string Where, Dapper.DynamicParameters Args) VisibleTo(IAccess access)
     {
@@ -38,7 +38,7 @@ internal static class ShipmentStore
         return ("""
             (s.sender_id = @me AND s.route_id {IN send})
             OR (s.state <> 'draft' AND s.route_id {IN see})
-            OR (s.route_id {IN collect} AND (s.state IN ('available', 'collected') OR EXISTS (SELECT 1 FROM pickups vp WHERE vp.shipment_id = s.id AND vp.actor_id = @me)))
+            OR (s.route_id {IN collect} AND (s.state IN ('available', 'collected') OR EXISTS (SELECT 1 FROM pickups vp WHERE vp.shipment_id = s.id AND (vp.actor_id = @me OR vp.actor LIKE 'apiClient|%'))))
             """, args);
     }
 

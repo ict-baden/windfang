@@ -43,6 +43,17 @@ public sealed class MailTests
         return user.Id;
     }
 
+    /// <summary>Ohne eingetragene Adresse gibt es keinen Verweis; unter Linux wurde daraus einmal <c>file:///</c>.</summary>
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("/", null)]
+    [InlineData("file:///etc", null)]
+    [InlineData("https://schleuse.werk.example:9342/", "https://schleuse.werk.example:9342/#/abholen")]
+    [InlineData("http://127.0.0.1:9342", "http://127.0.0.1:9342/#/abholen")]
+    public void A_link_needs_an_address(string? address, string? expected) =>
+        Assert.Equal(expected, Outbox.LinkOf(new GeneralSettings { PlantUrl = address }, "#/abholen", Side.Plant)?.ToString());
+
     [DbTheory]
     public async Task Everyone_gets_one_mail_in_their_language(DatabaseKind kind)
     {

@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LANGUAGES, setMessages } from '../../src/Windfang/wwwroot/ui/i18n.js';
 import { SCENE_STATES } from '../../src/Windfang/wwwroot/ui/pages/windfang-scene.js';
-import { STATES, checkSteps, deadline, deciderOf, eventText, groupHash, noticesOf, sceneOf, sentenceOf, signOf, sinceText, stateLook, stateName, verdictOf } from '../../src/Windfang/wwwroot/ui/pages/shipments-words.js';
+import { STATES, checkSteps, deadline, deciderOf, eventText, groupHash, noticesOf, releaseOf, sceneOf, sentenceOf, signOf, sinceText, stateLook, stateName, uncheckedNames, verdictOf } from '../../src/Windfang/wwwroot/ui/pages/shipments-words.js';
 import { hintOf, readChecksum, rulesOf } from '../../src/Windfang/wwwroot/ui/pages/send-rules.js';
 import { todoOf } from '../../src/Windfang/wwwroot/ui/pages/overview.js';
 
@@ -57,6 +57,34 @@ test('Sätze: Zeit, Frist, Name; ohne Freigabe durch einen Menschen kein Name am
   assert.equal(sinceText('2026-06-01T11:59:40Z', NOW), 'einem Augenblick');
   assert.equal(sinceText('2026-06-01T11:00:00Z', NOW), 'einer Stunde');
   assert.equal(sinceText('2026-05-29T12:00:00Z', NOW), '3 Tagen');
+});
+
+test('Wie etwas durchkam: „geprüft“ und „freigegeben“ steht nur dort, wo es stimmt', () => {
+  const texts = {};
+  for (const lang of LANGUAGES) {
+    speak(lang);
+    const seen = new Set();
+    for (const release of ['approved', 'automatic', 'emergency', 'exception', 'emergencyException', 'outdated']) for (const state of ['available', 'collected']) {
+      const s = shipment(state, { release });
+      const all = [releaseOf(s).text, sentenceOf(s)];
+      assert.doesNotMatch(all.join(), /⟦|\{[a-z]+\}/, `${lang} ${release}`);
+      if (state === 'available') { seen.add(all.join()); texts[`${lang}.${release}`] = all.join(' '); }
+    }
+    assert.equal(seen.size, 6);
+  }
+  for (const release of ['automatic', 'emergency', 'exception', 'emergencyException', 'outdated']) {
+    assert.doesNotMatch(texts['de.' + release], /freigegeben/i);
+    assert.doesNotMatch(texts['en.' + release], /approved/i);
+  }
+  for (const release of ['exception', 'emergencyException']) assert.match(texts['de.' + release], /Nicht alles darin ließ sich prüfen/);
+  speak('de');
+  assert.equal(releaseOf(shipment('awaitingApproval')), null);
+  assert.equal(sentenceOf(shipment('awaitingApproval', { verdict: 'unchecked' }), { now: NOW }), 'Nicht alles ließ sich prüfen. Wartet seit 20 Minuten auf die Freigabe.');
+  const files = ['a', 'b', 'c', 'd', 'e'].map(name => ({ name, verdict: name === 'a' ? 'allowed' : 'unchecked' }));
+  assert.equal(uncheckedNames({ files }), 'b, c, d und 1 weitere');
+  assert.equal(uncheckedNames({ files: files.slice(0, 3) }), 'b, c');
+  assert.equal(uncheckedNames({ files: files.slice(0, 1) }), '');
+  for (const lang of LANGUAGES) assert.doesNotMatch(load(lang)['pickup.about'], /freigegeben|approved|aprobad|approuvé|批准/);
 });
 
 test('Schritte: während der Prüfung laufen die fünf der Engine, der Scanner erst danach', () => {

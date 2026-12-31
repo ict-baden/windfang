@@ -37,7 +37,10 @@ internal sealed class ShipmentService(Db db, IServiceProvider services, IVault v
         (SELECT COUNT(*) FROM shipment_files f WHERE f.shipment_id = s.id) AS file_count,
         (SELECT CAST(COALESCE(SUM(f.size), 0) AS BIGINT) FROM shipment_files f WHERE f.shipment_id = s.id) AS size,
         (SELECT COUNT(*) FROM shipment_files f WHERE f.shipment_id = s.id AND f.verdict IS NULL) AS unjudged,
-        (SELECT MAX(CASE f.verdict WHEN 'blocked' THEN 3 WHEN 'unchecked' THEN 2 WHEN 'notice' THEN 1 ELSE 0 END) FROM shipment_files f WHERE f.shipment_id = s.id) AS worst
+        (SELECT MAX(CASE f.verdict WHEN 'blocked' THEN 3 WHEN 'unchecked' THEN 2 WHEN 'notice' THEN 1 ELSE 0 END) FROM shipment_files f WHERE f.shipment_id = s.id) AS worst,
+        (SELECT d.kind FROM approval_decisions d WHERE d.shipment_id = s.id AND d.kind IN ('approved', 'declined', 'emergency') ORDER BY d.decided_at DESC, d.id DESC LIMIT 1) AS released_as,
+        (SELECT d.person FROM approval_decisions d WHERE d.shipment_id = s.id AND d.kind IN ('approved', 'declined', 'emergency') ORDER BY d.decided_at DESC, d.id DESC LIMIT 1) AS released_by,
+        (SELECT COUNT(*) FROM approval_decisions d WHERE d.shipment_id = s.id AND d.kind = 'exception') AS exceptions
         """, "shipments s JOIN routes r ON r.id = s.route_id", id: "s.id")
         .Number("number", "s.number").Token("state", "s.state").Token("route", "s.route_id").Token("from", "r.from_side").Token("to", "r.to_side").Token("sender", "s.sender_id").Text("senderName", SenderName).Text("subject", "s.subject")
         .Flag("own", "CASE WHEN s.sender_id = @me THEN 1 ELSE 0 END").Time("createdAt", "s.created_at").Time("submittedAt", "s.submitted_at", nullable: true).Time("stateSince", "s.state_since").Time("expiresAt", "s.expires_at", nullable: true)
@@ -394,12 +397,19 @@ internal sealed class ShipmentService(Db db, IServiceProvider services, IVault v
         public long Size { get; set; }
         public int Unjudged { get; set; }
         public int? Worst { get; set; }
+        public string? ReleasedAs { get; set; }
+        public string? ReleasedBy { get; set; }
+        public int Exceptions { get; set; }
+
+        private ReleaseForm? Release => EnumText.Parse<ShipmentState>(State) is not (ShipmentState.Available or ShipmentState.Collected) ? null
+            : ReleasedAs is null || Worst is null || Unjudged > 0 ? ReleaseForm.Outdated
+            : ReleaseForms.Of(EnumText.Parse<DecisionKind>(ReleasedAs), PrincipalRef.FromColumn(ReleasedBy)!.Kind == ActorKind.System, Exceptions > 0, (Verdict)Worst.Value);
 
         public ShipmentSummary ToSummary(IAccess access) => new()
         {
             Id = Id, Number = ShipmentStore.NumberText(Number), RouteId = RouteId, RouteName = RouteName, From = EnumText.Parse<Side>(FromSide), To = EnumText.Parse<Side>(ToSide), Sender = PrincipalRef.FromColumn(Sender)!,
             Own = SenderId == access.Actor.Id, Subject = Subject, Purpose = Purpose, State = EnumText.Parse<ShipmentState>(State), StateReason = WindfangJson.Read<ShipmentReason>(StateReason), StateSince = StateSince, CreatedAt = CreatedAt,
-            SubmittedAt = SubmittedAt, ExpiresAt = ExpiresAt, EraseAt = EraseAt, FileCount = FileCount, Size = Size, Verdict = Worst is { } worst && FileCount > 0 && (Unjudged == 0 || (Verdict)worst == IctBaden.Inspection.Verdict.Blocked) ? (Verdict)worst : null, Version = Version,
+            SubmittedAt = SubmittedAt, ExpiresAt = ExpiresAt, EraseAt = EraseAt, FileCount = FileCount, Size = Size, Verdict = Worst is { } worst && FileCount > 0 && (Unjudged == 0 || (Verdict)worst == IctBaden.Inspection.Verdict.Blocked) ? (Verdict)worst : null, Release = Release, Version = Version,
         };
     }
 }

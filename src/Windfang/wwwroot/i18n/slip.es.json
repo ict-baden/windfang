@@ -36,7 +36,7 @@
   "slip.scan.unchecked": "«{scanner}» no pudo comprobar este archivo.",
   "slip.sign.given": "Entregado: nombre, fecha, firma",
   "slip.sign.taken": "Recibido: nombre, fecha, firma",
-  "slip.state.available": "Aprobado y listo para recoger",
+  "slip.state.available": "Listo para recoger",
   "slip.state.awaitingApproval": "Espera aprobación",
   "slip.state.checking": "En comprobación",
   "slip.state.collected": "Recogido",

@@ -43,7 +43,7 @@ The key is created when it is needed for the first time and stays the same. It i
 |---|---|
 | `windfang.json` | who, what, where to, how it was checked, who decided, and size and checksums of everything that follows |
 | `windfang.sig` | signature over exactly the bytes of `windfang.json`, 384 bytes |
-| `slip.html` | the slip as a page to read and print, without scripts and without links to anywhere |
+| `slip.html` | the slip as a page to read and print, without scripts and without links to anywhere. It says whether everything could be checked and whether somebody approved; that follows from `decisions` and the `verdict` of the files. |
 | `files/<position>/<name>` | the files, unchanged. The position is the one in the shipment and keeps equal names apart. |
 
 The entries always come in this order. A name that is not an ordinary file name on every system (reserved names such as `CON`, control characters, slashes …) is replaced by `file` in the path; the original name is then only text in `windfang.json`. The checks of a route block such names anyway.

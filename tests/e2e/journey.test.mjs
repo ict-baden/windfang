@@ -3,7 +3,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { callAs, hasModules, missing, openBrowser, prepareRoute, startServer } from './support.mjs';
+import { callAs, hasModules, missing, openBrowser, prepareRoute, startServer, until } from './support.mjs';
 
 const ROUTE = 'Rezepte → Probelinie';
 const skip = await missing();
@@ -64,4 +64,30 @@ test('abgeben, freigeben, abholen', { skip, timeout: 180_000 }, async (t) => {
   // und Lena sieht es, ohne neu zu laden
   await lena.getByText(/abgeholt/i).first().waitFor();
   for (const page of [lena, frank, ahmet]) page.assertClean();
+});
+
+test('was sich nicht prüfen ließ, steht beim Empfänger auch so da', { skip, timeout: 180_000 }, async (t) => {
+  if (!ready) { t.skip('die Module dieses Servers fehlen noch'); return; }
+  const lena = await as('lena', server.officeUrl, 'abgeben');
+  await lena.getByText('Firmware → Anlagennetz', { exact: true }).first().click();
+  await lena.locator('.send-drop input[type=file]').setInputFiles({ name: 'antrieb.x9z', mimeType: 'application/octet-stream', buffer: Buffer.from(Array.from({ length: 900 }, (_, i) => (i * 197 + 131) % 256)) });
+  await lena.locator('[name=subject]').fill('Antrieb M4');
+  await lena.locator('[name=purpose]').fill('Tausch am Montag');
+  await lena.getByRole('button', { name: 'Abgeben', exact: true }).click();
+  await lena.getByRole('heading', { name: /^Abgegeben als W-\d+/ }).waitFor();
+
+  const petra = await callAs(server.plantUrl, 'petra', password);
+  const held = await until('Sendung angehalten', async () => (await petra('/shipments?filter.state=held')).items.find(s => s.subject === 'Antrieb M4'));
+  await petra(`/shipments/${held.id}/exception`, 'POST', { version: held.version, reason: 'Vom Hersteller bestätigt' });
+  const frank = await callAs(server.plantUrl, 'frank', password);
+  await frank(`/shipments/${held.id}/approve`, 'POST', { version: (await frank('/shipments/' + held.id)).version });
+
+  const ahmet = await as('ahmet', server.plantUrl, 'abholen/' + held.id, { width: 390, touch: true });
+  const card = ahmet.locator('.pick-card').first();
+  await card.getByText('Antrieb M4').waitFor();
+  const text = await card.innerText();
+  assert.match(text, /Nicht alles darin ließ sich prüfen/);
+  assert.match(text, /antrieb\.x9z/);
+  assert.doesNotMatch(text, /geprüft und freigegeben/i);
+  for (const page of [lena, ahmet]) page.assertClean();
 });

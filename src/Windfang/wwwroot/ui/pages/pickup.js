@@ -4,7 +4,7 @@
 
 import { announce, apiUrl, button, chip, emptyState, errorNotice, h, icon, isAbort, keepFocus, notice, pageHeader, replace, seg, setBusy, t } from '../kit.js';
 import { askRelease, downloadPath, loadPickup, loadShipment, onShipments, packagePath } from './shipments-data.js';
-import { amountText, deadline, directionOf, stateName, typeName } from './shipments-words.js';
+import { amountText, deadline, directionOf, releaseOf, stateName, typeName, uncheckedNames } from './shipments-words.js';
 import { fmt } from '../i18n.js';
 import { hashLine } from './shipments-detail.js';
 import { windfangStrip } from './windfang-scene.js';
@@ -58,6 +58,7 @@ export default {
         h('h2', { id: 'pick-' + s.id, class: 'pick-title' }, s.subject),
         h('p', { class: 'pick-purpose' }, s.purpose),
         h('p', { class: 'muted pick-meta' }, t('pickup.from', { name: s.sender.name, amount: amountText(s.files.length, s.size) })),
+        releaseLine(s),
         ready ? h('div', { class: 'pick-actions' }, get, pack) : notice('info', t('pickup.gone', { state: stateName(s.state) })), message, more);
     }
 
@@ -86,6 +87,14 @@ export default {
     el.append(pageHeader({ title: t('ui.nav.pickup'), subtitle: t('pickup.about') }), cards, earlier);
   },
 };
+
+/** Wie die Sendung durchgekommen ist: beim gewöhnlichen Weg eine ruhige Zeile, sonst ein Kasten, den man nicht übersieht, mit den Dateien, die niemand prüfen konnte. */
+export function releaseLine(s) {
+  const release = releaseOf(s);
+  if (!release) return null;
+  const names = uncheckedNames(s);
+  return h('div', { class: ['pick-release', 'tone-' + release.tone] }, icon(release.icon, { size: 22 }), h('div', {}, h('p', {}, release.text), names ? h('p', { class: 'pick-release-files' }, t('pickup.unchecked', { names })) : null));
+}
 
 /** Lässt den Browser eine Adresse herunterladen. */
 function save(url) {

@@ -8,6 +8,7 @@
   "demo.columns.measurements": "Time|Pressure|Temperature|Speed",
   "demo.columns.recipe": "Product|Ingredient|Amount|Temperature",
   "demo.console.accounts": "Password for all accounts: {password}",
+  "demo.console.keep": "Stop with Ctrl+C. The data stays in {folder}.",
   "demo.console.stop": "Stop with Ctrl+C, then the data is gone.",
   "demo.declined": "Recipes for the special edition",
   "demo.declined.purpose": "For Friday’s trial run",
