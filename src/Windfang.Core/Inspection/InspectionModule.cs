@@ -18,7 +18,8 @@ public sealed class InspectionModule : IModule
     public void AddServices(IServiceCollection services, WindfangOptions options)
     {
         services.AddSingleton<InspectionPlaces>();
-        services.AddSingleton(s => new IsolatedInspector(InspectionPlaces.Worker(s.GetRequiredService<InspectionPlaces>().Unpacked)));
+        services.AddSingleton<InspectionSpace>();
+        services.AddSingleton(s => new IsolatedInspector(InspectionPlaces.Worker(s.GetRequiredService<InspectionPlaces>().Unpacked, s.GetRequiredService<InspectionSpace>().Begin)));
         services.AddSingleton<IFileInspector>(s => s.GetRequiredService<IsolatedInspector>());
         services.AddSingleton<IScannerFactory>(s => new ScannerFactory(new ScannerEnvironment { WorkFolder = s.GetRequiredService<InspectionPlaces>().Scanner, Commands = options.ScannerCommands, Demo = options.Demo }, s.GetRequiredService<TimeProvider>()));
 

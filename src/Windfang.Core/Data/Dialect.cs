@@ -74,6 +74,12 @@ public abstract partial class Dialect : IAsyncDisposable
     /// <summary>Sperrt das Schema für die Migration (über Knoten hinweg).</summary>
     internal abstract Task LockSchemaAsync(DbTx tx);
 
+    /// <summary>
+    /// Entfernt aus den Dateien der Datenbank, was nur noch als frühere Fassung darin steht, etwa einen vernichteten Schlüssel. <c>false</c>: Gerade liest jemand, später noch einmal. PostgreSQL
+    /// räumt selbst auf.
+    /// </summary>
+    internal virtual Task<bool> ForgetAsync(CancellationToken ct) => Task.FromResult(true);
+
     /// <summary>Tabelle vorhanden.</summary>
     internal abstract Task<bool> TableExistsAsync(DbSession session, string table);
 

@@ -11,6 +11,14 @@ internal sealed record VaultLimits
     /// <summary>So viel bleibt auf dem Datenträger immer frei; reicht es nicht, beginnt kein Upload.</summary>
     public long Reserve { get; init; } = 1024L * 1024 * 1024;
 
+    /// <summary>
+    /// Anteil am freien Platz, den ein Absender mit seinen Ankündigungen höchstens belegt. Den Rest behalten die anderen: Wer ankündigt und nichts schickt, sperrt niemanden aus.
+    /// </summary>
+    public double OwnerShare { get; init; } = 0.75;
+
+    /// <summary>So lange zählt eine Ankündigung, bei der nichts ankommt. Danach geht der Upload weiter, wenn noch Platz ist.</summary>
+    public TimeSpan KeepAnnounced { get; init; } = TimeSpan.FromHours(1);
+
     /// <summary>Ersetzt die Frage nach dem freien Platz.</summary>
     public Func<long?>? FreeBytes { get; init; }
 
@@ -24,6 +32,19 @@ internal sealed record VaultLimits
     /// Dateien, die die Datenbank nicht kennt, bleiben so lange liegen. Sie entstehen, wenn eine ältere Sicherung zurückgespielt wird; bis dahin lässt sich das noch rückgängig machen.
     /// </summary>
     public TimeSpan KeepUnknown { get; init; } = TimeSpan.FromDays(30);
+}
+
+/// <summary>
+/// Platz auf dem Laufwerk des Datenordners, der einer laufenden Prüfung zugesagt, aber noch nicht beschrieben ist. Beim freien Platz sieht man ihn nicht; Uploads rechnen ihn deshalb mit, wie die
+/// Prüfung umgekehrt die angekündigten Uploads.
+/// </summary>
+internal sealed class PromisedSpace
+{
+    private long _bytes;
+
+    public long Bytes => Interlocked.Read(ref _bytes);
+
+    public void Add(long bytes) => Interlocked.Add(ref _bytes, bytes);
 }
 
 /// <summary>

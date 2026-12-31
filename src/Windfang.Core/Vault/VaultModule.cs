@@ -15,6 +15,7 @@ public sealed class VaultModule : IModule
     public void AddServices(IServiceCollection services, WindfangOptions options)
     {
         services.TryAddSingleton(new VaultLimits());
+        services.AddSingleton<PromisedSpace>();
         services.AddSingleton<VaultFiles>();
         services.AddSingleton<VaultService>();
         services.AddSingleton<IVault>(sp => sp.GetRequiredService<VaultService>());

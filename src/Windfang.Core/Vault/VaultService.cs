@@ -13,12 +13,12 @@ namespace Windfang.Core.Vault;
 /// Umsetzung von <see cref="IVault"/>. Beim Hochladen gilt immer der Stand der Datenbank: Er rückt erst vor, wenn das Stück fest auf der Platte liegt. Was nach einem Absturz dahinter noch
 /// in der Datei steht, verwirft das nächste Stück.
 /// </summary>
-internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, ISecretProtector secrets, IStamps stamps, IEventLog events, Clock clock, ILogger<VaultService> log) : IVault, IDisposable
+internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, ISecretProtector secrets, IStamps stamps, PromisedSpace promised, IEventLog events, Clock clock, ILogger<VaultService> log) : IVault, IDisposable
 {
     private const string Uploading = "uploading";
     private const string Sealed = "sealed";
     private const string ErasedState = "erased";
-    private const string Select = "SELECT b.id, b.wrapped_key, b.size, b.sha256, b.state, COALESCE(u.received, 0) AS received FROM vault_blobs b LEFT JOIN vault_uploads u ON u.blob_id = b.id WHERE b.id = @blobId";
+    private const string Select = "SELECT b.id, b.wrapped_key, b.size, b.sha256, b.state, COALESCE(u.received, 0) AS received, COALESCE(u.touched_at, 0) AS touched_at FROM vault_blobs b LEFT JOIN vault_uploads u ON u.blob_id = b.id WHERE b.id = @blobId";
 
     private readonly Dictionary<string, Upload> _uploads = new(StringComparer.Ordinal);
     private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
@@ -29,17 +29,37 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
         // Zwei Ankündigungen zugleich sähen sonst jede für sich genug Platz.
         await stamps.BumpAsync(tx, "vault.space");
         if (!files.IsAvailable) throw VaultErrors.FolderUnavailable.Error();
-        if (files.FreeBytes() is { } free)
-        {
-            var left = free - await AnnouncedAsync(tx) - limits.Reserve;
-            if (OnDisk(size) > left) throw VaultErrors.DiskFull.With(("needed", ToMegabytes(OnDisk(size))), ("free", Math.Max(0, left) >> 20));
-        }
+        await RequireSpaceAsync(tx, owner.ToColumn(), size);
         var id = VaultFiles.NewId();
         var now = clock.UnixMs;
         await tx.ExecuteAsync("INSERT INTO vault_blobs (id, wrapped_key, size, state, created_at) VALUES (@id, @key, @size, @state, @now)", new { id, key = Wrap(id), size, state = Uploading, now });
         await tx.ExecuteAsync("INSERT INTO vault_uploads (blob_id, owner, announced, received, touched_at) VALUES (@id, @owner, @size, 0, @now)", new { id, owner = owner.ToColumn(), size, now });
         return new VaultBlob(id, BlobState.Uploading, size, 0, null);
     }
+
+    /// <summary>
+    /// Ist für diese Bytes noch Platz, und bleibt den anderen Absendern etwas? Gerechnet wird gegen das, was ohne die eigenen Ankündigungen frei wäre.
+    /// </summary>
+    private async Task RequireSpaceAsync(DbTx tx, string owner, long size)
+    {
+        if (files.FreeBytes() is not { } free) return;
+        var own = await AnnouncedAsync(tx, owner);
+        var usable = free - promised.Bytes - (await AnnouncedAsync(tx) - own) - limits.Reserve;
+        var left = Math.Min(usable, (long)(usable * limits.OwnerShare)) - own;
+        if (OnDisk(size) > left) throw VaultErrors.DiskFull.With(("needed", ToMegabytes(OnDisk(size))), ("free", Math.Max(0, left) >> 20));
+    }
+
+    /// <summary>Eine Ankündigung, die zu lange stillstand, zählte nicht mehr mit. Bevor der Upload weitergeht, muss der Platz wieder da sein.</summary>
+    private Task ReviveAsync(string blobId, CancellationToken ct) => db.WriteAsync(async tx =>
+    {
+        await stamps.BumpAsync(tx, "vault.space");
+        if (await tx.FirstAsync<Announcement>("SELECT owner, announced - received AS open, touched_at FROM vault_uploads WHERE blob_id = @blobId", new { blobId }) is not { } upload || upload.TouchedAt > Forgotten) return;
+        await RequireSpaceAsync(tx, upload.Owner, upload.Open);
+        await tx.ExecuteAsync("UPDATE vault_uploads SET touched_at = @now WHERE blob_id = @blobId", new { now = clock.UnixMs, blobId });
+    }, ct);
+
+    /// <summary>Was seit diesem Zeitpunkt nicht weiterging, zählt nicht mehr.</summary>
+    private long Forgotten => (clock.Now - limits.KeepAnnounced).ToUnixTimeMilliseconds();
 
     public async Task<VaultBlob?> GetAsync(DbSession session, string blobId) => (await session.FirstAsync<Row>(Select, new { blobId }))?.ToBlob();
 
@@ -55,6 +75,7 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
             if (blob.State != BlobState.Uploading || offset != blob.Received) throw VaultErrors.OffsetMismatch.With(("expected", blob.Received));
             if (chunk.Length > blob.Size - offset) throw VaultErrors.TooMuch.With(("size", blob.Size));
             if (chunk.Length == 0) return blob;
+            if (row.TouchedAt <= Forgotten) await ReviveAsync(blobId, ct);
             try
             {
                 var writer = Writer(upload, row);
@@ -182,7 +203,10 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
 
     private static long ToMegabytes(long bytes) => (bytes + (1 << 20) - 1) >> 20;
 
-    private static Task<long> AnnouncedAsync(DbSession session) => session.ScalarAsync<long>("SELECT CAST(COALESCE(SUM(announced - received), 0) AS BIGINT) FROM vault_uploads");
+    private Task<long> AnnouncedAsync(DbSession session) => session.ScalarAsync<long>("SELECT CAST(COALESCE(SUM(announced - received), 0) AS BIGINT) FROM vault_uploads WHERE touched_at > @Forgotten", new { Forgotten });
+
+    private Task<long> AnnouncedAsync(DbSession session, string owner) =>
+        session.ScalarAsync<long>("SELECT CAST(COALESCE(SUM(announced - received), 0) AS BIGINT) FROM vault_uploads WHERE touched_at > @Forgotten AND owner = @owner", new { Forgotten, owner });
 
     private static string Purpose(string blobId) => "vault.blob:" + blobId;
 
@@ -387,6 +411,13 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
         }
     }
 
+    private sealed class Announcement
+    {
+        public string Owner { get; set; } = "";
+        public long Open { get; set; }
+        public long TouchedAt { get; set; }
+    }
+
     private sealed class OwnerRow
     {
         public string Id { get; set; } = "";
@@ -401,6 +432,7 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
         public string? Sha256 { get; set; }
         public string State { get; set; } = "";
         public long Received { get; set; }
+        public long TouchedAt { get; set; }
 
         public VaultBlob ToBlob()
         {

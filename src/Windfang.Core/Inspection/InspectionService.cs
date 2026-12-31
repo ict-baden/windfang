@@ -10,7 +10,7 @@ using Windfang.Core.Shipments;
 namespace Windfang.Core.Inspection;
 
 /// <summary>Zeile der Tabelle <c>inspections</c>.</summary>
-internal sealed record RunRow
+internal record RunRow
 {
     public string Id { get; set; } = "";
     public string ShipmentId { get; set; } = "";

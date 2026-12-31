@@ -35,6 +35,7 @@ internal static class Configuration
         new("metrics", "METRICS", (o, v) => o with { Metrics = Flag(v) }),
         new("maxRequestMegabytes", "MAX_REQUEST_MEGABYTES", (o, v) => o with { MaxRequestMegabytes = Number(v, 1, 1024) }),
         new("vaultFolder", "VAULT_FOLDER", (o, v) => o with { VaultFolder = v }),
+        new("inspectionFolder", "INSPECTION_FOLDER", (o, v) => o with { InspectionFolder = v }),
         new("database.kind", "DATABASE_KIND", (o, v) => o with { Database = o.Database with { Kind = Kind(v) } }),
         new("database.connectionString", "DATABASE_CONNECTION_STRING", (o, v) => o with { Database = o.Database with { ConnectionString = v } }),
         .. Https("https", "HTTPS", o => o.Https, (o, https) => o with { Https = https }),

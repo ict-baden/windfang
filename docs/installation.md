@@ -303,6 +303,10 @@ SupplementaryGroups=windfang-vault
 
 Do this before the first shipment. To move an existing vault, stop the server and copy all files with their names.
 
+### A disk for unpacking
+
+To check a large archive, Windfang unpacks it piece by piece into `tmp/pruefung` in the data folder, encrypted and only as long as the check runs. It never takes the last gigabyte there. If you check many large archives, give this folder a small disk of its own with `inspectionFolder`; then it shares its room with nobody. Set up the rights as for the vault above, with `WINDFANG_INSPECTION_FOLDER`. The folder should be for Windfang alone.
+
 ## Configuration
 
 Values come from `windfang.json` in the data folder, then from environment variables, then from the command line; the later one wins. Unknown entries in the file stop the start, so that typing errors are noticed. Everything that is not needed to start the server is configured in the browser instead.
@@ -332,6 +336,7 @@ Values come from `windfang.json` in the data folder, then from environment varia
 | `metrics` | `WINDFANG_METRICS` | `true` | Offer `/metrics` |
 | `maxRequestMegabytes` | `WINDFANG_MAX_REQUEST_MEGABYTES` | 64 | Largest single request, 1 to 1024. Files are uploaded in pieces of 16 MB and can be much larger. |
 | `vaultFolder` | `WINDFANG_VAULT_FOLDER` | `tresor` | Folder for the encrypted files, relative to the data folder or a path of its own, see [above](#vault-on-another-disk). Several servers need the same folder. |
+| `inspectionFolder` | `WINDFANG_INSPECTION_FOLDER` | `tmp/pruefung` | Folder in which large archives are unpacked for the check, relative to the data folder or a path of its own, see [above](#a-disk-for-unpacking). |
 | `scannerCommands` | – | – | Virus scanners that are started as a program, see [scanners.md](scanners.md#command-line). Only possible in the file. |
 | `database.kind` | `WINDFANG_DATABASE_KIND` | `sqlite` | `sqlite` or `postgresql` |
 | `database.connectionString` | `WINDFANG_DATABASE_CONNECTION_STRING` | – | PostgreSQL connection |

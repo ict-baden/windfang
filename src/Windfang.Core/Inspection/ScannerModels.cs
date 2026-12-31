@@ -26,6 +26,14 @@ public sealed record InspectionTimes
     /// <summary>So lange wartet eine Prüfung nach dem Start auf die ersten Proben, statt gleich zu scheitern.</summary>
     public TimeSpan FirstProbes { get; init; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>Dateien, die ein Server zugleich prüft.</summary>
+    public int Slots { get; init; } = Math.Clamp(Environment.ProcessorCount / 2, 1, 4);
+
+    /// <summary>
+    /// So oft darf dieselbe Datei an Zeit oder Speicher scheitern. Danach liegt es an ihr und nicht am Server: Sie gilt als nicht prüfbar, statt für immer einen Platz zu belegen.
+    /// </summary>
+    public int Exhausted { get; init; } = 3;
+
     /// <summary>So oft wird nachgesehen, ob Bereitliegendes noch auf dem Stand der Signaturen ist.</summary>
     public TimeSpan Sweep { get; init; } = TimeSpan.FromMinutes(10);
 

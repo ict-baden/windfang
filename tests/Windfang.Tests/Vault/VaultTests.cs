@@ -15,6 +15,7 @@ namespace Windfang.Tests.Vault;
 public sealed class VaultTests
 {
     private static readonly PrincipalRef Owner = new("u1", "Lena", ActorKind.User);
+    private static readonly PrincipalRef Other = new("u2", "Ahmet", ActorKind.User);
 
     [DbTheory]
     public async Task Chunks_become_a_sealed_file_that_reveals_nothing(DatabaseKind kind)
@@ -160,15 +161,16 @@ public sealed class VaultTests
         await using var server = await WindfangFixture.StartAsync(kind, services: s => s.AddSingleton(new VaultLimits { Reserve = 10L << 20, FreeBytes = () => free }));
         var vault = server.Get<IVault>();
         var first = await BeginAsync(server, 60L << 20);
-        var full = await BeginAsync(server, 40L << 20).Throws(VaultErrors.DiskFull);
-        Assert.Equal((41L, 30L), (full.Args["needed"], full.Args["free"]));
-        await BeginAsync(server, 20L << 20);
+        var full = await BeginAsync(server, 40L << 20, Other).Throws(VaultErrors.DiskFull);
+        Assert.Equal((41L, 22L), (full.Args["needed"], full.Args["free"])); // drei Viertel von dem, was noch frei ist
+        await BeginAsync(server, 20L << 20, Other);
         Assert.Equal(new VaultSpace(100L << 20, 80L << 20, 0), await vault.SpaceAsync());
         // Was ankommt, ist nicht mehr nur angekündigt, sondern belegt.
         await vault.AppendAsync(first.Id, 0, new byte[1 << 20], Sha(new byte[1 << 20]));
         Assert.Equal((79L << 20, 1L << 20), ((await vault.SpaceAsync()).AnnouncedBytes, (await vault.SpaceAsync()).StoredBytes));
         await server.Db.WriteAsync(tx => vault.EraseAsync(tx, first.Id));
-        await BeginAsync(server, 60L << 20);
+        await BeginAsync(server, 50L << 20);
+        await BeginAsync(server, 10L << 20, new PrincipalRef("u3", "Mia", ActorKind.User));
 
         var admin = await server.SignInAsync();
         Assert.DoesNotContain("vault.notice.full", await NoticesAsync(admin));
@@ -178,6 +180,48 @@ public sealed class VaultTests
         free = null; // ein Laufwerk, das seinen Platz nicht nennt, hält niemanden auf
         await BeginAsync(server, 1L << 40);
         Assert.DoesNotContain("vault.notice.full", await NoticesAsync(admin));
+    }
+
+    [DbTheory]
+    public async Task Whoever_only_announces_locks_nobody_out(DatabaseKind kind)
+    {
+        await using var server = await WindfangFixture.StartAsync(kind, services: s => s.AddSingleton(new VaultLimits { Reserve = 10L << 20, FreeBytes = () => 110L << 20 }));
+        var vault = server.Get<IVault>();
+        var first = await BeginAsync(server, 40L << 20);
+        await BeginAsync(server, 30L << 20);
+        Assert.Equal(5L, (await BeginAsync(server, 10L << 20).Throws(VaultErrors.DiskFull)).Args["free"]); // mehrere Ankündigungen zählen zusammen
+        await BeginAsync(server, 20L << 20, Other);
+
+        // Nach einer Stunde ohne ein einziges Stück ist der Platz wieder für alle da
+        server.Time.Advance(TimeSpan.FromMinutes(61));
+        Assert.Equal(0L, (await vault.SpaceAsync()).AnnouncedBytes);
+        var next = await BeginAsync(server, 70L << 20, Other);
+        // Der alte Upload geht erst weiter, wenn er wieder hineinpasst
+        await vault.AppendAsync(first.Id, 0, new byte[10], Sha(new byte[10])).Throws(VaultErrors.DiskFull);
+        await server.Db.WriteAsync(tx => vault.EraseAsync(tx, next.Id));
+        Assert.Equal(10L, (await vault.AppendAsync(first.Id, 0, new byte[10], Sha(new byte[10]))).Received);
+        Assert.Equal((40L << 20) - 10, (await vault.SpaceAsync()).AnnouncedBytes);
+    }
+
+    [Fact]
+    public async Task The_cleanup_makes_a_running_database_forget_destroyed_keys()
+    {
+        await using var server = await WindfangFixture.StartAsync(DatabaseKind.Sqlite);
+        var blob = await StoreAsync(server, [1, 2, 3]);
+        var key = Encoding.UTF8.GetBytes((await server.Db.ReadAsync(r => r.ScalarAsync<string>("SELECT wrapped_key FROM vault_blobs WHERE id = @Id", new { blob.Id })))!);
+        await server.Db.WriteAsync(tx => server.Get<IVault>().EraseAsync(tx, blob.Id));
+        Assert.True(InDatabase()); // in der WAL-Datei steht noch die alte Seite
+        // Liest gerade jemand, holt es ein späterer Lauf nach
+        for (var run = 0; run < 20 && InDatabase(); run++) await server.RunAsync("vault.cleanup");
+        Assert.False(InDatabase());
+
+        bool InDatabase() => Directory.EnumerateFiles(server.Options.DataFolder, "windfang.db*").Any(f =>
+        {
+            using var file = File.Open(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var bytes = new byte[file.Length];
+            file.ReadExactly(bytes);
+            return bytes.AsSpan().IndexOf(key) >= 0;
+        });
     }
 
     /// <summary>„Vernichtet“ heißt: Der verpackte Schlüssel steht nach dem Aufräumen in keiner Datei mehr, auch nicht im freien Platz der Datenbank.</summary>
@@ -331,7 +375,7 @@ public sealed class VaultTests
         }
     }
 
-    private static Task<VaultBlob> BeginAsync(WindfangFixture server, long size) => server.Db.WriteAsync(tx => server.Get<IVault>().BeginAsync(tx, Owner, size));
+    private static Task<VaultBlob> BeginAsync(WindfangFixture server, long size, PrincipalRef? owner = null) => server.Db.WriteAsync(tx => server.Get<IVault>().BeginAsync(tx, owner ?? Owner, size));
 
     private static async Task<VaultBlob> StoreAsync(WindfangFixture server, byte[] content)
     {

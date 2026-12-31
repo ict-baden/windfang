@@ -86,12 +86,12 @@ public sealed class ListenerTests
         Assert.Contains("accessNames", Refused(("WINDFANG_ACCESS_NAMES", "a b")));
 
         File.WriteAllText(Path.Combine(folder.Path, "windfang.json"), $$"""
-            { "officeUrls": ["https://10.1.0.5:443"], "plantUrls": ["https://10.2.0.5:8443"], "accessNames": ["buero.example", "anlage.example"], "plantHttps": { "certificate": "anlage.pfx", "hsts": false }, "vaultFolder": "/daten/tresor",
+            { "officeUrls": ["https://10.1.0.5:443"], "plantUrls": ["https://10.2.0.5:8443"], "accessNames": ["buero.example", "anlage.example"], "plantHttps": { "certificate": "anlage.pfx", "hsts": false }, "vaultFolder": "/daten/tresor", "inspectionFolder": "/daten/pruefung",
               "scannerCommands": { "haus": { "program": "{{Scanner}}", "arguments": ["--quiet", "{file}"], "cleanExitCodes": [0], "infectedExitCodes": [1, 2], "versionArguments": ["--version"] } } }
             """);
         var file = Load();
         Assert.Equal(["buero.example", "anlage.example"], file.AccessNames);
-        Assert.Equal(("anlage.pfx", false, true, "/daten/tresor"), (file.PlantHttps.Certificate, file.PlantHttps.Hsts, file.OfficeHttps.Hsts, file.VaultFolder));
+        Assert.Equal(("anlage.pfx", false, true, "/daten/tresor", "/daten/pruefung"), (file.PlantHttps.Certificate, file.PlantHttps.Hsts, file.OfficeHttps.Hsts, file.VaultFolder, file.InspectionFolder));
         var (name, command) = Assert.Single(file.ScannerCommands);
         Assert.Equal(("haus", Scanner, "--quiet {file}", "0", "1 2", "--version"), (name, command.Program, string.Join(' ', command.Arguments), string.Join(' ', command.CleanExitCodes), string.Join(' ', command.InfectedExitCodes), string.Join(' ', command.VersionArguments!)));
     }

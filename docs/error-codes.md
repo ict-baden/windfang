@@ -95,7 +95,7 @@ A test compares this table with the code. New codes are declared next to the mod
 | WFG-2003 | 409 | `routes.hasShipments` | There are shipments on the route. It can be retired, but not deleted, and its direction is fixed. |
 | WFG-2004 | 409 | `routes.openShipments` | Shipments are still on their way (`args.count`). The route can be retired once they have arrived or ended; until then it can be paused. |
 | WFG-2010 | 409 | `routes.fileTypeInUse` | Routes still allow this file type. |
-| WFG-3001 | 507 | `vault.diskFull` | Not enough free space, counting what other uploads have announced (`args.needed`, `args.free` in MB). |
+| WFG-3001 | 507 | `vault.diskFull` | Not enough free space for this sender, counting what other uploads have announced and running checks still need (`args.needed`, `args.free` in MB). One sender gets at most three quarters of it. |
 | WFG-3002 | 409 | `vault.offsetMismatch` | The chunk does not follow what has arrived. Continue at `args.expected`. |
 | WFG-3003 | 422 | `vault.chunkCorrupt` | The SHA-256 of the chunk does not match. Send it again. |
 | WFG-3004 | 409 | `vault.incomplete` | Data are still missing (`args.received` of `args.size` bytes). |
