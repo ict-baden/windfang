@@ -265,6 +265,20 @@ public sealed class ShipmentTests
     }
 
     [Fact]
+    public async Task Locking_the_account_stops_a_running_download()
+    {
+        await using var server = await ShipmentServer.StartAsync();
+        var content = new byte[PickupService.Segment + 1000];
+        var ready = await server.ReleaseAsync(("gross.bin", content));
+        await using var delivery = await server.Pickups.OpenAsync(server.Collector, ready.Id, 1);
+        await delivery.BeginAsync(0, default);
+        var target = new Interrupted(int.MaxValue, first: () => server.Fixture.Get<UserService>().BulkAsync(server.Fixture.System, "lock", [server.Collector.Actor.Id!]));
+        await delivery.SendAsync(0, content.Length, target, default).Throws(ApprovalErrors.NotReleased);
+        Assert.Equal(PickupService.Segment, target.Written);
+        Assert.Equal(ShipmentState.Available, (await server.GetAsync(ready.Id)).State);
+    }
+
+    [Fact]
     public async Task Collecting_with_outdated_signatures_starts_the_check_once()
     {
         await using var server = await ShipmentServer.StartAsync();

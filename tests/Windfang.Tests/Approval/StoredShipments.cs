@@ -101,7 +101,11 @@ public sealed class StoredShipments(Db db, FakeVault vault, IServiceProvider ser
         return Task.CompletedTask;
     }
 
-    public Task SetResultAsync(DbTx tx, string fileId, string? typeId, Verdict verdict) => tx.ExecuteAsync("UPDATE shipment_files SET type_id = @typeId, verdict = @verdict WHERE id = @fileId", new { fileId, typeId, verdict = EnumText.Of(verdict) });
+    public async Task SetResultAsync(DbTx tx, string fileId, string? typeId, Verdict verdict)
+    {
+        await tx.ExecuteAsync("UPDATE shipment_files SET type_id = @typeId, verdict = @verdict WHERE id = @fileId", new { fileId, typeId, verdict = EnumText.Of(verdict) });
+        await tx.ExecuteAsync("UPDATE shipments SET version = version + 1 WHERE id = (SELECT shipment_id FROM shipment_files WHERE id = @fileId)", new { fileId });
+    }
 
     public async Task<string> BeginAsync(DbTx tx, ReleaseTicket ticket, PickupForm form)
     {
@@ -111,6 +115,8 @@ public sealed class StoredShipments(Db db, FakeVault vault, IServiceProvider ser
         foreach (var file in ticket.Files) await tx.ExecuteAsync("INSERT INTO pickup_files (pickup_id, file_id, bytes, complete, confirmed) VALUES (@id, @FileId, 0, 0, 0)", new { id, file.FileId });
         return id;
     }
+
+    public Task RequireOngoingAsync(string pickupId, CancellationToken ct = default) => Task.CompletedTask;
 
     public Task ServedAsync(string pickupId, string fileId, long bytes, bool complete, CancellationToken ct = default) => db.WriteAsync(async tx =>
     {

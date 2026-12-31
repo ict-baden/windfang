@@ -59,6 +59,13 @@ public sealed class TestClient
         return await Answer.ReadAsync(response);
     }
 
+    /// <summary>Beginnt einen Abruf und liest erst nur die Köpfe; der Rest kommt, während der Aufrufer liest.</summary>
+    public async Task<HttpResponseMessage> OpenAsync(string path)
+    {
+        using var request = Request(HttpMethod.Get, path, null, []);
+        return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+    }
+
     /// <summary>Öffnet eine Ereignisverbindung.</summary>
     public async Task<EventReader> EventsAsync(string topics)
     {

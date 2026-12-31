@@ -133,7 +133,7 @@ Eine Grenze ist anders: `MaxEntryBytes`, der größte einzelne Archiveintrag. Si
 | `inspection_scans` | `inspection_id, scanner, outcome, threat, reason, engine, signatures_at, signature_stamp` | |
 | `scanners` | `id, name, kind, settings, secret, required, enabled` | `secret` ist verschlüsselt (`AddSecretColumn`) |
 | `scanner_checks` | `scanner_id, at, ready, reason, self_test, limit_test, steps` | Proben und Zustandsabfragen; daraus folgt „bereit“ auch für `status` und andere Knoten |
-| `approval_decisions` | `shipment_id, decided_at, person, on_behalf_of, kind, reason, manifest_sha256, side, own` | nur anfügen. `on_behalf_of`: vertretene Person; `own`: eigene Sendung, nur mit `own_allowed`. `kind`: `approved`, `declined`, `exception`, `emergency`, `acknowledged` |
+| `approval_decisions` | `shipment_id, decided_at, person, on_behalf_of, kind, reason, manifest_sha256, side, own, covers` | nur anfügen. `on_behalf_of`: vertretene Person; `own`: eigene Sendung, nur mit `own_allowed`. `covers`: bei einer Ausnahme die Dateien und Läufe, über die entschieden wurde. `kind`: `approved`, `declined`, `exception`, `emergency`, `acknowledged` |
 | `approval_deputies` | `person_id, deputy_id, starts_at, ends_at` | |
 | `pickups` | `id, shipment_id, actor, address, started_at, form` | `form`: `files` oder `package` |
 | `pickup_files` | `pickup_id, file_id, bytes, complete, confirmed` | „vollständig gesendet“ und „vom Empfänger bestätigt“ sind zweierlei; bestätigen kann nur `fetch` |
@@ -149,16 +149,20 @@ draft → checking → awaitingApproval → available → collected
             └→ rejected  (Fund oder Regelverstoß)     → checking
 awaitingApproval → declined · checking · held · expired
 awaitingApproval · available · held → recalled      held · available → expired
-available → held (erneute Prüfung ohne Ergebnis)    available · collected → rejected (späterer Fund)
+awaitingApproval · available → held (erneute Prüfung: neu nicht prüfbar)
+available · collected → rejected (späterer Fund)
 available → awaitingApproval (ohne menschliche Freigabe bereit, erneute Prüfung mit Hinweis)
 ```
 
 Aus `checking` geht es immer erst nach `awaitingApproval`; ob daraus sofort `available` wird (`whenNotice`, Freigabe zusammen mit der Ausnahme), entscheidet allein das Modul `approval`. Alle erlaubten Übergänge stehen in `ShipmentTransitions`.
 
+`version` steigt mit jedem Übergang **und mit jedem Ergebnis einer Prüfung**, auch wenn es gleich geblieben ist. Wer entscheidet, schickt die Fassung mit, die er vor sich hatte; ist sie überholt, muss er neu hinsehen (`WFG-5502`).
+
 - **Abschicken friert den Inhalt ein.** `manifest_sha256` umfasst Strecke, Absender, Betreff, Zweck und je Datei Name, Größe und SHA-256. Prüfung und Freigabe gelten genau dafür; jede Änderung ist eine neue Sendung.
 - **Nur `IShipmentFlow.MoveAsync` ändert den Zustand**, mit erwartetem Ausgangszustand und in derselben Transaktion wie Zeitleiste und Systemverlauf.
 - **Mails zu Sendungen verschickt nur `ShipmentNotifier`** (Modul `shipments`), je Vorgang höchstens eine an jede Person: wer mehrere Rollen hat, bekommt die, bei der er etwas tun kann. Wer selbst gehandelt hat, bekommt keine. Ob eine geprüfte Sendung auf jemanden wartet, meldet ihm `approval`.
 - **`held` hat zwei Arten.** Technisch (Scanner fehlt, Signaturen veraltet, Zeitablauf): wird von selbst wiederholt und ist durch niemanden zu übergehen. Inhaltlich (verschlüsselt, unbekannter Typ, zu groß für den Scanner): eine Person mit `inspect` kann mit Begründung weitergeben, wenn die Strecke `allow_unchecked` erlaubt.
+- **Eine Ausnahme gilt je Datei und Lauf,** nie für die ganze Sendung. Ein späterer Lauf mit genau demselben Befund (Urteil, Typ, Fundstellen, Antworten der Scanner) ändert daran nichts, sonst hielte jede neue Signatur längst Entschiedenes wieder an. Wird eine andere Datei nicht prüfbar oder ändert sich der Befund, geht die Sendung auf `held`, ob sie wartet oder schon bereitliegt. Freigabe und Freigabestelle fragen dieselbe Regel (`ApprovalCase.IsJudged`).
 - **`rejected` lässt niemand durch**, auch kein Administrator. Bei Fehlalarm wird die Ausnahme beim Scanner eingetragen oder die Regel der Strecke geändert, danach „Erneut prüfen“.
 - **Neue Signaturen:** Bereitliegendes wird im Hintergrund erneut geprüft. Wer früher abholt, löst die Prüfung aus und sieht das. Findet sich in schon Abgeholtem etwas, solange der Inhalt noch da ist, gehen Meldungen an Absender, Freigeber und Abholer.
 - **Fristen (Vorgaben):** entscheiden 30 Tage ab dem Abschicken, bereit 14 Tage (an der Strecke), Inhalt nach Abholung 30 Tage, verworfener Inhalt 7 Tage, unberührter Entwurf 7 Tage (Einstellung `shipments.retention`). Beim Löschen verschwindet zuerst der Schlüssel, dann die Datei; Prüfsumme, Befund und Entscheidungen bleiben.
@@ -168,6 +172,7 @@ Aus `checking` geht es immer erst nach `awaitingApproval`; ob daraus sofort `ava
 
 - AES-256-GCM in Blöcken zu 64 KB, Schlüssel je Datei, verpackt mit dem Hauptschlüssel. **Zufälliger Nonce je Block**, denn beim Fortsetzen kann ein Block zweimal mit anderem Inhalt entstehen. Kennung, Blocknummer und Endmarke sind mit gesichert, Länge und SHA-256 stehen in der Datenbank.
 - Stücke von 16 MB (höchstens 64 MB) mit Position (`offset`) und eigener SHA-256 (Kopf `X-Content-SHA256`). Fortgesetzt wird nach dem letzten fest gespeicherten Stück; fiel der Server mitten im Neuschreiben eines angefangenen Blocks aus, an der Blockgrenze davor, auch nach Neuladen der Seite, wenn dieselbe Datei wieder gewählt wird.
+- **Platz für ankommende Stücke:** je Seite 128 MB (oder das Doppelte von `maxRequestMegabytes`), je Konto oder API-Zugang höchstens die Hälfte. Ein Stück hat 10 Minuten und muss nach 30 Sekunden im Takt dafür sein, sonst macht es mit 408 Platz und kommt noch einmal.
 - Eigener Ordner `tresor/`, nur für das Dienstkonto. Unter 1 GB freiem Platz beginnt kein Upload.
 
 ## 5. Drei Zugänge
@@ -202,7 +207,8 @@ Aus `checking` geht es immer erst nach `awaitingApproval`; ob daraus sofort `ava
 - Entscheidet jemand über eine angehaltene Sendung und hat auch `approve`, gilt beides zusammen als Freigabe. Zwei Personen genügen also.
 - `whenNotice` überspringt die Freigabe nur, wenn jede Datei „erlaubt“ ist. Ergibt eine erneute Prüfung später einen Hinweis, wartet die Sendung doch noch auf eine Freigabe.
 - **Notfreigabe:** eigenes Recht, je Strecke einzuschalten, mit Begründung und erneuter Anmeldung. Sie ersetzt nur die Freigabe, **nie die Prüfung**. Alle Freigeber werden sofort benachrichtigt, und einer muss sie nachträglich zur Kenntnis nehmen.
-- **Vertretung:** Wer vertritt, darf an den Strecken der vertretenen Person freigeben, solange die Vertretung läuft. Beide Namen stehen an der Entscheidung.
+- **Vertretung:** Wer vertritt, darf an den Strecken der vertretenen Person freigeben, solange die Vertretung läuft, und nur auf Seiten, auf denen diese selbst noch arbeiten darf. Beide Namen stehen an der Entscheidung.
+- **Konten verwalten heißt nicht Rechte übernehmen:** Kennwort, Name, E-Mail, Seiten, Rollen, Gruppen, Sitzungen und Anmeldedienst eines Kontos ändert nur, wer selbst alles darf, was dieses Konto darf. Dazu zählt das Freigeben aus laufenden und künftigen Vertretungen. Was jemand selbst nur als Vertretung darf, zählt für ihn nicht. Die eine Stelle dafür ist `RightsGuard.RequireCoversAsync`.
 - API-Zugänge gehören zu genau einer Seite, können abgeben und abholen, nie freigeben.
 
 ## 7. Schnittstellen der Module
@@ -216,11 +222,13 @@ Den genauen Vertrag enthalten `Contracts.cs` und `Schema.cs` im Ordner des Modul
 | `Vault` | `IVault` | `BeginAsync`, `AppendAsync`, `SealAsync` → SHA-256, `OpenForInspectionAsync(blobId)`, `OpenForPickupAsync(ReleaseTicket, fileId)`, `EraseAsync(tx, blobId)` |
 | `Shipments` | `IShipments`, `IShipmentFlow`, `IPickups` | lesen, abschicken, abholen, `MoveAsync(tx, id, from, to, actor, reason)` |
 | `Inspection` | `IInspections` | `EnqueueAsync(tx, shipmentId, cause)`, `IsCurrentAsync(session, shipmentId)`, `ScannersAsync` |
-| `Approval` | `IApprovals`, `IReleaseGate` | `InspectedAsync(tx, shipmentId)` nach jeder Prüfung, die nach `awaitingApproval` führt oder etwas Bereitliegendes betraf; `CheckAsync(session, access, shipmentId)` → `ReleaseTicket` oder Grund |
+| `Approval` | `IApprovals`, `IReleaseGate` | `InspectedAsync(tx, shipmentId)` nach jeder Prüfung, die nach `awaitingApproval` führt oder etwas Bereitliegendes betraf; `IsExceptedAsync(session, shipmentId)`: ist alles nicht Prüfbare durch eine Ausnahme gedeckt; `CheckAsync(session, access, shipmentId)` → `ReleaseTicket` oder Grund |
 | `Package` | `IPackages` | `WriteAsync(ReleaseTicket, Stream)`, `IdentityAsync` |
 | `Reports` | `IEvidence` | Nachweis je Sendung und Zeitraum |
 
 **Der wichtigste Vertrag:** Einen `ReleaseTicket` kann nur `IReleaseGate` erzeugen (interner Konstruktor), und ohne ihn gibt der Tresor zum Abholen nichts heraus. Die Stelle prüft Zustand, Seite, Recht, Ablauf, gültige Freigabe für genau dieses Manifest und ob die Prüfung auf dem Stand der Signaturen ist.
+
+**Ein begonnener Abruf** darf länger dauern als sein Schein, aber nicht länger als seine Erlaubnis: Vor jeder Datei und in großen alle 64 MB fragt der Server nach (`IPickups.RequireOngoingAsync`, für Dateien und Pakete dieselbe Stelle). Nach einem Fund, einem Halt, dem Zurückziehen, dem Sperren des Kontos oder dem Entzug des Rechts bricht er die Verbindung ab.
 
 ## 8. API unter `/api/v1`
 

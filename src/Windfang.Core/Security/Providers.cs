@@ -742,7 +742,7 @@ internal sealed class ProviderService(
 
     /// <summary>
     /// Wer einen Anbieter ändert, kann bestimmen, wer als wer gilt. Deshalb darf das nur, wer selbst alles darf, was Konten und Gruppen dieses
-    /// Anbieters dürfen.
+    /// Anbieters dürfen, auch durch Vertretungen.
     /// </summary>
     private async Task RequireCoversAsync(DbTx tx, IAccess access, ProviderRow row)
     {
@@ -754,7 +754,8 @@ internal sealed class ProviderService(
                OR (m.member_kind = 'user' AND m.member_id IN (SELECT id FROM security_users WHERE source = @Id))
                OR (m.member_kind = 'group' AND m.member_id IN (SELECT gm.group_id FROM security_group_members gm JOIN security_users u ON u.id = gm.user_id WHERE u.source = @Id))
             """, new { row.Id });
-        await RightsGuard.RequireCoversRolesAsync(tx, access, [.. roles.Union(WindfangJson.ReadList(row.RoleIds))]);
+        var users = await tx.QueryAsync<string>("SELECT id FROM security_users WHERE source = @Id", new { row.Id });
+        await RightsGuard.RequireCoversAsync(tx, access, [.. roles.Union(WindfangJson.ReadList(row.RoleIds))], users);
     }
 
     private async Task EndSessionsAsync(DbTx tx, string id, IReadOnlyList<Side> remaining)

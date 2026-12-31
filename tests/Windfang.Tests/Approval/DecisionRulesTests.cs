@@ -102,6 +102,29 @@ public sealed class DecisionRulesTests
         }
     }
 
+    /// <summary>Eine Ausnahme deckt die Datei und den Befund, über die entschieden wurde, sonst nichts; der Schein der Freigabestelle hängt an derselben Regel.</summary>
+    [Fact]
+    public void An_exception_covers_one_file_and_one_finding()
+    {
+        var c = Case(ShipmentState.AwaitingApproval, Verdict.Unchecked);
+        var run = c.Runs[0] with { Report = Report("archive.encrypted") };
+        ApprovalCase With(PrincipalRef person, string file, string of, params InspectionInfo[] later) =>
+            c with { Runs = [run, .. later], Decisions = [Decision(DecisionKind.Exception, person, c) with { Covers = [new CoveredFile(file, of)] }] };
+        InspectionInfo Later(string finding, InspectionState state = InspectionState.Done) => run with { Id = "later", Run = 2, State = state, Report = Report(finding) };
+
+        Assert.True(With(Frank, "f", "i").IsJudged);
+        Assert.False(With(Frank, "g", "i").IsJudged);
+        Assert.False(With(Frank, "f", "x").IsJudged);
+        Assert.False(With(Lena, "f", "i").IsJudged); // vom Absender selbst
+        Assert.False((c with { Runs = [run], Decisions = [Decision(DecisionKind.Exception, Frank, c)] }).IsJudged); // ohne Angabe gilt sie für nichts
+        Assert.False(With(Frank, "f", "i", Later("type.unknown")).IsJudged);
+        Assert.True(With(Frank, "f", "i", Later("archive.encrypted")).IsJudged);
+        Assert.True(With(Frank, "f", "i", Later("type.unknown", InspectionState.Queued)).IsJudged); // noch kein Ergebnis
+        Assert.False(With(Frank, "f", "i", Later("archive.encrypted") with { Scans = [new ScanInfo("s", "Scanner", ScanOutcome.Unchecked, null, "too-large", null, null)] }).IsJudged);
+
+        static InspectionReport Report(string finding) => new(Verdict.Unchecked, "zip", [new Finding(finding, Verdict.Unchecked, "", new Dictionary<string, string>())], true, "1");
+    }
+
     [Fact]
     public void An_emergency_release_is_acknowledged_once_by_somebody_else()
     {

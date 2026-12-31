@@ -14,7 +14,10 @@ public sealed record PackageIdentity(string Name, string Fingerprint, string Pub
 /// <summary>Signiertes Paket für den Datenträger, das sich ohne Server prüfen lässt.</summary>
 public interface IPackages
 {
-    /// <summary>Schreibt alle Dateien eines Scheins samt Begleitzettel und Signatur in den Strom; er muss nicht rückwärts lesbar sein.</summary>
+    /// <summary>
+    /// Schreibt alle Dateien eines Scheins samt Begleitzettel und Signatur in den Strom; er muss nicht rückwärts lesbar sein. Unterwegs fragt das nicht mehr nach: Wer jemandem ein Paket sendet,
+    /// nimmt <see cref="PreparedPackage.WriteAsync"/>.
+    /// </summary>
     Task WriteAsync(ReleaseTicket ticket, Stream target, CancellationToken ct = default);
 
     /// <summary>Größe des Pakets in Byte, bevor es entsteht, für <c>Content-Length</c>.</summary>

@@ -24,7 +24,12 @@ internal sealed record RouteGrant(string RouteId, Side From, Side To, bool Offic
 }
 
 /// <summary>Vertretung beim Freigeben: die Freigaberechte einer anderen Person für eine Zeit.</summary>
-internal sealed record DeputyGrant(PrincipalRef Person, DateTimeOffset From, DateTimeOffset Until, IReadOnlyList<RouteGrant> Routes);
+/// <param name="Person">Wer vertreten wird.</param>
+/// <param name="From">Beginn.</param>
+/// <param name="Until">Ende.</param>
+/// <param name="Sides">Seiten, auf denen die vertretene Person selbst gerade arbeiten darf; nur dort gilt auch die Vertretung.</param>
+/// <param name="Routes">Ihre Rechte an Strecken; weitergegeben wird davon nur das Freigeben.</param>
+internal sealed record DeputyGrant(PrincipalRef Person, DateTimeOffset From, DateTimeOffset Until, IReadOnlyList<Side> Sides, IReadOnlyList<RouteGrant> Routes);
 
 /// <summary>Eine wirksame Rolle.</summary>
 internal sealed record RoleRights(string Id, string Name, bool IsAdministrator, IReadOnlySet<string> Permissions);
@@ -53,14 +58,16 @@ internal sealed class EffectiveRights(IReadOnlyList<RoleRights> roles, IReadOnly
     public IReadOnlyList<string> PermissionList() => [.. Permissions.All.Select(p => p.Key).Where(Has)];
 
     /// <summary>
-    /// Was diesen Rechten zu den anderen fehlt (leer = umfasst alles). Ein Administrator darf auch Rechte an Strecken vergeben, die er selbst nicht hat: Er richtet sie ein, und
-    /// der Systemverlauf hält es fest.
+    /// Was diesen Rechten zu den anderen fehlt (leer = umfasst alles). Bei den anderen zählt mit, was sie nur durch eine Vertretung haben, bei diesen nur das eigene: Geliehenes gibt niemand
+    /// weiter. Ein Administrator darf auch Rechte an Strecken vergeben, die er selbst nicht hat: Er richtet sie ein, und der Systemverlauf hält es fest.
     /// </summary>
     public IReadOnlyList<string> Missing(EffectiveRights other)
     {
         if (IsAdministrator) return [];
         if (other.IsAdministrator) return ["administrator"];
-        var onRoutes = other.Routes.Values.SelectMany(o => o.Rights.Where(r => !Routes.TryGetValue(o.RouteId, out var own) || !own.Rights.Contains(r))).Distinct().Order();
+        var wanted = other.Routes.Values.SelectMany(o => o.Rights.Select(r => (o.RouteId, Right: r)))
+            .Concat(other.Deputies.SelectMany(d => d.Routes).Where(r => r.Rights.Contains(RouteRight.Approve)).Select(r => (r.RouteId, Right: RouteRight.Approve)));
+        var onRoutes = wanted.Where(w => !Routes.TryGetValue(w.RouteId, out var own) || !own.Rights.Contains(w.Right)).Select(w => w.Right).Distinct().Order();
         return [.. other._permissions.Where(p => !Has(p)).Order(StringComparer.Ordinal), .. onRoutes.Select(r => "route." + EnumText.Of(r))];
     }
 }
@@ -76,6 +83,9 @@ internal sealed class Access(Actor actor, EffectiveRights rights, Side? side, Da
     public Actor Actor => actor;
 
     public EffectiveRights Rights => rights;
+
+    /// <summary>Zeit der Anfrage.</summary>
+    public DateTimeOffset Now => now;
 
     public Side? Side => side;
 
@@ -116,7 +126,7 @@ internal sealed class Access(Actor actor, EffectiveRights rights, Side? side, Da
         system || (rights.Routes.TryGetValue(routeId, out var own) && own.Allows(RouteRight.Approve, side)) ? [] : [.. Represented(routeId)];
 
     private IEnumerable<PrincipalRef> Represented(string routeId) => actor.Kind != ActorKind.User ? [] :
-        rights.Deputies.Where(d => d.From <= now && now < d.Until && d.Routes.Any(r => r.RouteId == routeId && r.Allows(RouteRight.Approve, side))).Select(d => d.Person);
+        rights.Deputies.Where(d => d.From <= now && now < d.Until && side is { } here && d.Sides.Contains(here) && d.Routes.Any(r => r.RouteId == routeId && r.Allows(RouteRight.Approve, side))).Select(d => d.Person);
 }
 
 /// <summary>
@@ -162,8 +172,20 @@ internal sealed class RightsLoader
         return new EffectiveRights(await RolesAsync(session, roleIds), groupIds, await RoutesAsync(session, roleIds), kind == PrincipalKind.User ? await DeputiesAsync(session, id) : []);
     }
 
-    /// <summary>Rechte, die eine Menge von Rollen zusammen gibt.</summary>
-    public static async Task<EffectiveRights> OfRolesAsync(DbSession session, IReadOnlyCollection<string> roleIds) => new(await RolesAsync(session, roleIds), [], await RoutesAsync(session, roleIds));
+    /// <summary>
+    /// Alles, was diese Rollen und diese Konten zusammen geben oder ohne weiteres Zutun noch geben werden; dazu gehört das Freigeben aus laufenden und künftigen Vertretungen. Auch hier zählt mit, was gerade
+    /// ruht, etwa weil die vertretene Person gesperrt ist: Es könnte jederzeit wieder gelten.
+    /// </summary>
+    public static async Task<EffectiveRights> ReachAsync(DbSession session, IReadOnlyCollection<string> roleIds, IReadOnlyCollection<string> userIds, DateTimeOffset now)
+    {
+        var represented = userIds.Count == 0 ? [] : await session.QueryAsync<string>("SELECT DISTINCT person_id FROM approval_deputies WHERE deputy_id {IN users} AND ends_at > @now", new { users = JsonList.Of(userIds), now });
+        var deputies = new List<DeputyGrant>();
+        foreach (var person in represented)
+        {
+            deputies.Add(new DeputyGrant(new PrincipalRef(person, "", ActorKind.User), now, DateTimeOffset.MaxValue, Sides.All, await RoutesAsync(session, await RightsGuard.AllRoleIdsAsync(session, PrincipalKind.User, person))));
+        }
+        return new EffectiveRights(await RolesAsync(session, roleIds), [], await RoutesAsync(session, roleIds), deputies);
+    }
 
     private static async Task<IReadOnlyList<RouteGrant>> RoutesAsync(DbSession session, IReadOnlyCollection<string> roleIds)
     {
@@ -179,12 +201,12 @@ internal sealed class RightsLoader
         ];
     }
 
-    /// <summary>Wen dieser Benutzer vertritt. Gesperrte Personen lassen sich nicht vertreten: Ihre Rechte ruhen.</summary>
+    /// <summary>Wen dieser Benutzer vertritt. Gesperrte Personen lassen sich nicht vertreten: Ihre Rechte ruhen. Auf einer Seite, die der vertretenen Person fehlt, ruhen sie ebenso.</summary>
     private static async Task<IReadOnlyList<DeputyGrant>> DeputiesAsync(DbSession session, string userId)
     {
         var rows = await session.QueryAsync<DeputyRow>(
-            """
-            SELECT d.person_id, u.display_name, d.starts_at, d.ends_at FROM approval_deputies d JOIN security_users u ON u.id = d.person_id WHERE d.deputy_id = @userId AND u.status = 'active' ORDER BY d.starts_at, d.id
+            $"""
+            SELECT d.person_id, u.display_name, d.starts_at, d.ends_at, {AccountStore.SidesColumn} AS sides FROM approval_deputies d JOIN security_users u ON u.id = d.person_id WHERE d.deputy_id = @userId AND u.status = 'active' ORDER BY d.starts_at, d.id
             """, new { userId });
         var result = new List<DeputyGrant>();
         foreach (var row in rows)
@@ -195,7 +217,7 @@ internal sealed class RightsLoader
                 WHERE r.status = 'active' AND ((m.member_kind = 'user' AND m.member_id = @PersonId) OR (m.member_kind = 'group' AND m.member_id IN (
                     SELECT gm.group_id FROM security_group_members gm JOIN security_groups g ON g.id = gm.group_id WHERE gm.user_id = @PersonId AND g.status = 'active')))
                 """, new { row.PersonId });
-            result.Add(new DeputyGrant(new PrincipalRef(row.PersonId, row.DisplayName, ActorKind.User), row.StartsAt, row.EndsAt, await RoutesAsync(session, roles)));
+            result.Add(new DeputyGrant(new PrincipalRef(row.PersonId, row.DisplayName, ActorKind.User), row.StartsAt, row.EndsAt, Sides.Read(row.Sides), await RoutesAsync(session, roles)));
         }
         return result;
     }
@@ -231,6 +253,7 @@ internal sealed class RightsLoader
         public string DisplayName { get; set; } = "";
         public DateTimeOffset StartsAt { get; set; }
         public DateTimeOffset EndsAt { get; set; }
+        public string? Sides { get; set; }
     }
 
     private sealed class PermissionRow

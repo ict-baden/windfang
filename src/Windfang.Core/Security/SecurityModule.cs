@@ -216,11 +216,18 @@ internal sealed class RightsGuard(IStamps stamps, IEventHub events)
            OR (@kind = 'user' AND m.member_kind = 'group' AND m.member_id IN (SELECT group_id FROM security_group_members WHERE user_id = @id))
         """, new { kind = EnumText.Of(kind), id });
 
-    /// <summary>Der Handelnde hat selbst alles, was diese Rollen geben; sonst 403.</summary>
-    public static async Task RequireCoversRolesAsync(DbTx tx, IAccess access, IReadOnlyCollection<string> roleIds, string? field = null)
+    /// <summary>Der Handelnde hat selbst alles, was diese Rollen geben; sonst 403. Für den Eingriff in ein bestehendes Konto ist <see cref="RequireCoversAsync(DbTx, IAccess, PrincipalKind, string)"/> da.</summary>
+    public static Task RequireCoversRolesAsync(DbTx tx, IAccess access, IReadOnlyCollection<string> roleIds, string? field = null) => RequireCoversAsync(tx, access, roleIds, [], field);
+
+    /// <summary>
+    /// Der Handelnde hat selbst alles, was diese Rollen und diese Konten geben, auch durch eine Vertretung; sonst 403. Die eine Stelle für jeden Eingriff, mit dem jemand ein Konto übernehmen
+    /// könnte: Kennwort, Anmeldename, E-Mail, Seiten, Rollen, Gruppen, Sitzungen, Schlüssel und Anmeldedienst.
+    /// </summary>
+    public static async Task RequireCoversAsync(DbTx tx, IAccess access, IReadOnlyCollection<string> roleIds, IReadOnlyCollection<string> userIds, string? field = null)
     {
-        if (access.IsAdministrator || roleIds.Count == 0) return;
-        var missing = ((Access)access).Rights.Missing(await RightsLoader.OfRolesAsync(tx, roleIds));
+        if (access.IsAdministrator || roleIds.Count + userIds.Count == 0) return;
+        var own = (Access)access;
+        var missing = own.Rights.Missing(await RightsLoader.ReachAsync(tx, roleIds, userIds, own.Now));
         if (missing.Count == 0) return;
         throw field is null ? SecurityErrors.CannotGrant.With(("permissions", missing)) : SecurityErrors.CannotGrant.ForField(field, null, ("permissions", missing));
     }
@@ -234,10 +241,10 @@ internal sealed class RightsGuard(IStamps stamps, IEventHub events)
         if (missing.Count > 0) throw SecurityErrors.CannotGrant.ForField("sides", null, ("permissions", missing.Select(s => "side." + EnumText.Of(s)).ToList()));
     }
 
-    /// <summary>Das Konto hat nicht mehr Rechte als der Handelnde; sonst 403.</summary>
+    /// <summary>Das Konto hat nicht mehr Rechte als der Handelnde, auch nicht durch eine laufende oder künftige Vertretung; sonst 403.</summary>
     public static async Task RequireCoversAsync(DbTx tx, IAccess access, PrincipalKind kind, string id)
     {
-        if (!access.IsAdministrator) await RequireCoversRolesAsync(tx, access, await AllRoleIdsAsync(tx, kind, id));
+        if (!access.IsAdministrator) await RequireCoversAsync(tx, access, await AllRoleIdsAsync(tx, kind, id), kind == PrincipalKind.User ? [id] : []);
     }
 }
 

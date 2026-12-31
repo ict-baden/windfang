@@ -33,9 +33,9 @@ internal sealed class ShipmentServer : IAsyncDisposable
 
     public Db Db => Fixture.Db;
 
-    public static async Task<ShipmentServer> StartAsync(DatabaseKind kind = DatabaseKind.Sqlite, Func<RouteInfo, RouteInfo>? route = null)
+    public static async Task<ShipmentServer> StartAsync(DatabaseKind kind = DatabaseKind.Sqlite, Func<RouteInfo, RouteInfo>? route = null, Func<WindfangOptions, WindfangOptions>? configure = null)
     {
-        var server = new ShipmentServer { Fixture = await WindfangFixture.StartAsync(kind, services: Replicas) };
+        var server = new ShipmentServer { Fixture = await WindfangFixture.StartAsync(kind, configure, Replicas) };
         server.Route = await server.Fixture.Get<FakeRoutes>().AddAsync(server.Fixture, "Rezepte → Linie 2", route);
         server.Sender = await server.PersonAsync(BuiltInRoles.Sender, Side.Office);
         server.Approver = await server.PersonAsync(BuiltInRoles.Approver, Side.Plant);

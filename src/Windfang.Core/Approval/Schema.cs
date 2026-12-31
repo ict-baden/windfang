@@ -37,3 +37,6 @@ public sealed class M001Approval() : Migration("approval", 1, "approval", """
     CREATE INDEX ix_approval_deputies_deputy ON approval_deputies (deputy_id, ends_at);
     CREATE INDEX ix_approval_deputies_person ON approval_deputies (person_id);
     """);
+
+/// <summary>Eine Ausnahme nennt die Dateien und Läufe, über die entschieden wurde (JSON). Fehlt die Angabe, deckt sie nichts.</summary>
+public sealed class M002ExceptionCovers() : Migration("approval", 2, "exception covers", "ALTER TABLE approval_decisions ADD COLUMN covers TEXT;");

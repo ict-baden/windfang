@@ -46,7 +46,7 @@ public sealed class PackageService : IPackages
     public async Task WriteAsync(ReleaseTicket ticket, Stream target, CancellationToken ct = default)
     {
         await using var package = await PrepareAsync(ticket, ct);
-        await package.WriteAsync(target, ct);
+        await package.WriteAsync(target, _ => Task.CompletedTask, ct);
     }
 
     /// <inheritdoc/>
@@ -209,7 +209,10 @@ public sealed class PreparedPackage : IAsyncDisposable
     public string FileName => $"{_ticket.Number}.windfang.zip";
 
     /// <summary>Schreibt das Paket in einem Durchgang.</summary>
-    public async Task WriteAsync(Stream target, CancellationToken ct = default)
+    /// <param name="target">Ziel.</param>
+    /// <param name="ongoing">Wirft, wenn nichts mehr hinausgehen darf (<see cref="IPickups.RequireOngoingAsync"/>); gefragt wird vor jeder Datei und in großen vor jedem Abschnitt.</param>
+    /// <param name="ct">Abbruch.</param>
+    public async Task WriteAsync(Stream target, Func<CancellationToken, Task> ongoing, CancellationToken ct = default)
     {
         for (var i = 0; i < _parts.Count; i++)
         {
@@ -218,8 +221,19 @@ public sealed class PreparedPackage : IAsyncDisposable
         }
         for (var i = 0; i < _contents.Count; i++)
         {
+            await ongoing(ct);
+            var sent = 0L;
             await target.WriteAsync(_layout.LocalHeader(_parts.Count + i), ct);
-            await foreach (var part in ReadAsync(_contents[i], ct)) await target.WriteAsync(part, ct);
+            await foreach (var part in ReadAsync(_contents[i], ct))
+            {
+                if (sent + part.Length > PickupSegment.Bytes)
+                {
+                    await ongoing(ct);
+                    sent = 0;
+                }
+                await target.WriteAsync(part, ct);
+                sent += part.Length;
+            }
         }
         await target.WriteAsync(_layout.End, ct);
         await target.FlushAsync(ct);

@@ -78,6 +78,8 @@ internal sealed class ShipmentFlow(IServiceProvider services, IVault vault, IAud
     {
         await tx.ExecuteOneAsync("UPDATE shipment_files SET type_id = @typeId, verdict = @verdict WHERE id = @fileId", new { typeId, verdict = EnumText.Of(verdict), fileId });
         var shipmentId = await tx.ScalarAsync<string>("SELECT shipment_id FROM shipment_files WHERE id = @fileId", new { fileId });
+        // Jeder Lauf zählt, auch mit gleichem Ergebnis: Wer entscheidet, nennt die Fassung, die er gesehen hat.
+        await tx.ExecuteOneAsync("UPDATE shipments SET version = version + 1 WHERE id = @shipmentId", new { shipmentId });
         Announce(tx, (await ShipmentStore.FindAsync(tx, shipmentId!))!);
     }
 

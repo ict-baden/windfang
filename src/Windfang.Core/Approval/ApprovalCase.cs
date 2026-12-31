@@ -40,18 +40,31 @@ internal sealed record ApprovalCase(ShipmentInfo Shipment, RouteInfo Route, IRea
     public bool IsJudged => Files.Count > 0 && Files.All(f => f.Verdict switch
     {
         Verdict.Allowed or Verdict.Notice => true,
-        Verdict.Unchecked => HasException,
+        Verdict.Unchecked => IsExcepted(f.Id),
         _ => false,
     });
 
     /// <summary>Alle Dateien ohne jede Auffälligkeit, nach dem Eintrag an der Datei und nach ihrem letzten Lauf.</summary>
     public bool IsUnremarkable => Files.Count > 0 && Files.All(f => f.Verdict == Verdict.Allowed && LastRun(f.Id) is { State: InspectionState.Done, Verdict: Verdict.Allowed });
 
-    /// <summary>Für genau diesen Inhalt gibt es eine Ausnahme.</summary>
-    public bool HasException => Decisions.Any(d => d.Kind == DecisionKind.Exception && d.ManifestSha256 == Shipment.ManifestSha256 && IsByAnother(d));
+    /// <summary>
+    /// Für genau diesen Inhalt hat jemand diese Datei weitergegeben. Die Ausnahme gehört zu dem Lauf, dessen Befund dabei galt. Ein späterer Lauf mit demselben Befund ändert daran nichts, sonst
+    /// hielte jede neue Signatur wieder an, worüber längst entschieden ist; jeder andere Befund braucht eine neue Entscheidung.
+    /// </summary>
+    public bool IsExcepted(string fileId) => JudgedRun(fileId) is { } now && Decisions.Any(d => d.Kind == DecisionKind.Exception && d.ManifestSha256 == Shipment.ManifestSha256 && IsByAnother(d)
+        && d.Covers.Any(c => c.FileId == fileId && Runs.FirstOrDefault(r => r.Id == c.RunId && r.FileId == fileId) is { } then && (then.Id == now.Id || Finding(then) == Finding(now))));
 
     /// <summary>Letzter Lauf der Prüfung an einer Datei.</summary>
     public InspectionInfo? LastRun(string fileId) => Runs.Where(r => r.FileId == fileId).MaxBy(r => r.Run);
+
+    /// <summary>Der Lauf, aus dem das Urteil an der Datei stammt: der letzte mit einem Ergebnis. Offene und technisch gescheiterte ändern es nicht.</summary>
+    public InspectionInfo? JudgedRun(string fileId) => Runs.Where(r => r.FileId == fileId && r.State == InspectionState.Done).MaxBy(r => r.Run);
+
+    /// <summary>Alles, was ein Lauf über die Datei sagt, zum Vergleichen; nicht, wann und mit welchem Stand der Signaturen.</summary>
+    private static string Finding(InspectionInfo run) => WindfangJson.Write(new
+    {
+        run.Verdict, run.Report?.TypeId, run.Report?.Complete, run.Report?.Findings, scans = run.Scans.OrderBy(s => s.ScannerId, StringComparer.Ordinal).Select(s => new { s.ScannerId, s.Outcome, s.Threat, s.Reason }),
+    });
 
     /// <summary>
     /// Die Freigabe, die gerade gilt: die letzte Entscheidung über genau diesen Inhalt. Vom Server selbst zählt sie nur, solange alles unauffällig ist; von einem Menschen nur, wenn er nicht

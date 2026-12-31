@@ -63,6 +63,10 @@ internal sealed class ApprovalService(Db db, ApprovalPeers peers, IReauthenticat
         await peers.Flow.MoveAsync(tx, shipmentId, ShipmentState.AwaitingApproval, ShipmentState.Available, server, new ShipmentReason(ApprovalStates.Automatic));
     }
 
+    /// <inheritdoc/>
+    public async Task<bool> IsExceptedAsync(DbSession session, string shipmentId) =>
+        await ApprovalCase.LoadAsync(session, peers, shipmentId) is { } c && c.Files.All(f => f.Verdict != IctBaden.Inspection.Verdict.Unchecked || c.IsExcepted(f.Id));
+
     /// <summary>Gibt eine wartende Sendung frei.</summary>
     public async Task<ShipmentInfo> ApproveAsync(IAccess access, string shipmentId, DecisionInput input, CancellationToken ct = default)
     {
@@ -181,6 +185,7 @@ internal sealed class ApprovalService(Db db, ApprovalPeers peers, IReauthenticat
     private Task AddAsync(DbTx tx, ApprovalCase c, Actor person, DecisionKind kind, Side side, PrincipalRef? onBehalfOf, string? reason, bool own) => DecisionStore.AddAsync(tx, c.Shipment.Id, new DecisionInfo
     {
         Id = Ids.New(clock.Now), At = clock.Now, Person = person.ToRef(), OnBehalfOf = onBehalfOf, Kind = kind, Reason = reason, ManifestSha256 = c.Shipment.ManifestSha256 ?? throw ApprovalErrors.Outdated.Error(), Side = side, Own = own,
+        Covers = kind == DecisionKind.Exception ? [.. c.Files.Where(f => f.Verdict == IctBaden.Inspection.Verdict.Unchecked).Select(f => new CoveredFile(f.Id, c.JudgedRun(f.Id)!.Id))] : [],
     });
 
     private Task AuditAsync(DbTx tx, ApprovalCase c, Actor actor, string action, object details) =>

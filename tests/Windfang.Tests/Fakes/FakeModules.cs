@@ -367,10 +367,12 @@ public sealed class FakeShipments(IServiceProvider services, TimeProvider time) 
     {
         lock (_lock)
         {
-            foreach (var files in _files.Values)
+            foreach (var (shipmentId, files) in _files)
             {
                 var index = files.FindIndex(f => f.Id == fileId);
-                if (index >= 0) files[index] = files[index] with { TypeId = typeId, Verdict = verdict };
+                if (index < 0) continue;
+                files[index] = files[index] with { TypeId = typeId, Verdict = verdict };
+                _shipments[shipmentId] = _shipments[shipmentId] with { Version = _shipments[shipmentId].Version + 1 };
             }
         }
         return Task.CompletedTask;
@@ -382,6 +384,8 @@ public sealed class FakeShipments(IServiceProvider services, TimeProvider time) 
         lock (_lock) _pickups[pickup.Id] = pickup;
         return Task.FromResult(pickup.Id);
     }
+
+    public Task RequireOngoingAsync(string pickupId, CancellationToken ct = default) => Task.CompletedTask;
 
     public async Task ServedAsync(string pickupId, string fileId, long bytes, bool complete, CancellationToken ct = default)
     {
@@ -516,6 +520,9 @@ public sealed class FakeApprovals(IServiceProvider services, TimeProvider time) 
         await DecideAsync(tx, shipmentId, Actor.System(), DecisionKind.Approved);
         await services.GetRequiredService<IShipmentFlow>().MoveAsync(tx, shipmentId, ShipmentState.AwaitingApproval, ShipmentState.Available, Actor.System());
     }
+
+    /// <summary>Hier entscheidet nie jemand über nicht Prüfbares.</summary>
+    public async Task<bool> IsExceptedAsync(DbSession session, string shipmentId) => (await services.GetRequiredService<IShipments>().FilesAsync(session, shipmentId)).All(f => f.Verdict != Verdict.Unchecked);
 
     public Task<IReadOnlyList<DecisionInfo>> DecisionsAsync(DbSession session, string shipmentId) => Task.FromResult<IReadOnlyList<DecisionInfo>>([.. _decisions.GetValueOrDefault(shipmentId) ?? []]);
 

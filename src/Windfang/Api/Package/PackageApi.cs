@@ -35,7 +35,7 @@ internal sealed class PackageApi : IApiModule
         context.Response.ContentType = "application/octet-stream";
         context.Response.ContentLength = package.Size;
         context.Response.Headers[PickupHeader] = pickup;
-        await package.WriteAsync(context.Response.Body, ct);
+        await package.WriteAsync(context.Response.Body, c => pickups.RequireOngoingAsync(pickup, c), ct);
         await context.Response.CompleteAsync();
         // Erst das ganze Paket ist etwas wert: Bricht es vorher ab, bleibt die Abholung als begonnen stehen und die Sendung bereit.
         foreach (var file in ticket.Files) await pickups.ServedAsync(pickup, file.FileId, file.Size, complete: true, CancellationToken.None);

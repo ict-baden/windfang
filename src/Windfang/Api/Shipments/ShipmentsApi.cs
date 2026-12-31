@@ -32,7 +32,9 @@ internal sealed class ShipmentsApi : IApiModule
             return Versions.Ok(context, shipment, shipment.Version);
         }).OnAllSides().Require(Seeing).WithSummary("Get a shipment with files, inspections, decisions, pickups and timeline");
 
-        var memory = new ChunkMemory(api.ServiceProvider.GetRequiredService<WindfangOptions>()); // einer für alle Uploads des Servers
+        // Je Seite ein eigener Vorrat: Das Büro soll das Abgeben in der Anlage nicht aufhalten können, und umgekehrt.
+        var options = api.ServiceProvider.GetRequiredService<WindfangOptions>();
+        var memory = new Dictionary<Side, ChunkMemory> { [Side.Office] = new(options), [Side.Plant] = new(options) };
         var drafts = api.MapGroup("/shipments").WithTags("Shipments").On(Side.Office, Side.Plant).Require(RouteRight.Send);
         drafts.MapPost("", async (ShipmentDraft input, HttpContext context, IAccess access, ShipmentService service, CancellationToken ct) =>
         {
@@ -64,7 +66,7 @@ internal sealed class ShipmentsApi : IApiModule
         drafts.MapGet("/{id}/files/{number:int}/content", (string id, int number, IAccess access, ShipmentService service, CancellationToken ct) =>
             service.UploadStatusAsync(access, id, number, ct)).WithSummary("How much of a file has arrived; the upload continues there");
         drafts.MapPatch("/{id}/files/{number:int}/content", (string id, int number, HttpContext context, IAccess access, ShipmentService service, CancellationToken ct, long? offset = null) =>
-            AppendAsync(id, number, context, access, service, memory, offset, ct)).LargeBody().WithSummary($"Send the next chunk (body: raw bytes, header {ChecksumHeader}: SHA-256 of the chunk in hexadecimal)");
+            AppendAsync(id, number, context, access, service, memory[access.Side!.Value], offset, ct)).LargeBody().WithSummary($"Send the next chunk (body: raw bytes, header {ChecksumHeader}: SHA-256 of the chunk in hexadecimal)");
         drafts.MapPost("/{id}/submit", (string id, IAccess access, ShipmentService service, CancellationToken ct) => service.SubmitAsync(access, id, ct)).WithSummary("Hand in a draft; from now on its contents are fixed");
 
         shipments.MapPost("/{id}/recall", (string id, RecallInput input, IAccess access, ShipmentService service, CancellationToken ct) =>
@@ -90,7 +92,7 @@ internal sealed class ShipmentsApi : IApiModule
         // Erst nachsehen, dann annehmen: Wer hier nichts darf oder falsch liegt, soll nicht erst Megabytes schicken.
         var status = await service.UploadStatusAsync(access, id, number, ct);
         if (offset != status.Received) throw Core.Vault.VaultErrors.OffsetMismatch.With(("expected", status.Received));
-        return await memory.ReadAsync(context, async chunk => UploadStatus.Of(await service.AppendAsync(access, id, number, offset.Value, chunk, sha256, ct)));
+        return await memory.ReadAsync(context, $"{access.Actor.Kind}:{access.Actor.Id}", async chunk => UploadStatus.Of(await service.AppendAsync(access, id, number, offset.Value, chunk, sha256, ct)));
     }
 
     private static async Task<EmptyHttpResult> DownloadAsync(string id, int number, HttpContext context, IAccess access, PickupService pickups, CancellationToken ct)

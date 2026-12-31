@@ -149,5 +149,97 @@ public sealed class RouteRightsTests
         Assert.Equal(3, (await server.Db.ReadAsync(r => server.Get<IRouteRights>().HoldersAsync(r, officeRoute, RouteRight.Approve))).Count);
     }
 
+    /// <summary>Wer Konten verwaltet, übernimmt auch über eine Vertretung kein Recht, das er selbst nicht hat; ob sie läuft oder erst beginnt, ist gleich.</summary>
+    [DbTheory]
+    public async Task Whoever_manages_accounts_does_not_take_over_a_deputy(DatabaseKind kind)
+    {
+        await using var server = await WindfangFixture.StartAsync(kind);
+        var approver = await server.BuiltInRoleAsync(BuiltInRoles.Approver);
+        var route = await server.CreateRouteAsync();
+        await server.GrantAsync(route, approver, RouteRight.Approve, RouteRight.View);
+        var frank = await server.CreatePersonAsync("frank", [Side.Plant], approver);
+        string[] rights = [Permissions.UsersManage, Permissions.UsersSessions, Permissions.UsersAuthentication];
+        var helga = await server.CreateUserAsync("helga", rights);
+        var program = (await server.Get<ApiClientService>().CreateAsync(server.System, new ApiClientInput { Name = "Programm", Side = Side.Management, RoleIds = new Optional<IReadOnlyList<string>>([helga.Roles[0].Id], true) })).Client;
+        var (users, sessions, providers, factory) = (server.Get<UserService>(), server.Get<SessionService>(), server.Get<ProviderService>(), server.Get<IAccessFactory>());
+        var access = (await factory.ForUserAsync(helga.Id, Side.Management))!;
+        var password = new PasswordReset { Password = "Ein-anderes-Kennwort-7", PasswordChangeRequired = false };
+        var now = server.Time.GetUtcNow();
+
+        foreach (var (name, from) in new[] { ("dora", now), ("doris", now.AddDays(3)) })
+        {
+            var deputy = await server.CreatePersonAsync(name, [Side.Management, Side.Plant]);
+            await users.SetPasswordAsync(access, deputy.Id, password); // noch ein Konto wie jedes andere
+            await DeputyAsync(server, name, frank.Id, deputy.Id, from, now.AddDays(5));
+            var version = (await users.GetAsync(server.System, deputy.Id)).Version;
+            var error = await users.SetPasswordAsync(access, deputy.Id, password).Throws(SecurityErrors.CannotGrant);
+            Assert.Equal(["route.approve"], (IReadOnlyList<string>)error.Args["permissions"]!); // nur das Freigeben, mehr gibt eine Vertretung nicht
+            await users.SetPasswordAsync((await factory.ForApiClientAsync(program.Id))!, deputy.Id, password).Throws(SecurityErrors.CannotGrant);
+            await users.UpdateAsync(access, deputy.Id, new UserUpdate { Email = "helga@werk.example" }, version).Throws(SecurityErrors.CannotGrant);
+            await users.UpdateAsync(access, deputy.Id, new UserUpdate { Sides = new Optional<IReadOnlyList<Side>>([Side.Plant], true) }, version).Throws(SecurityErrors.CannotGrant);
+            await users.DeleteAsync(access, deputy.Id, version).Throws(SecurityErrors.CannotGrant);
+            await sessions.EndAllAsync(access, deputy.Id, null).Throws(SecurityErrors.CannotGrant);
+
+            // Dasselbe über den Anmeldedienst: Wer ihn ändert, bestimmt, wer sich als wer anmeldet.
+            await server.Db.WriteAsync(async tx =>
+            {
+                await tx.ExecuteAsync(
+                    """
+                    INSERT INTO security_providers (id, name, name_key, kind, enabled, position, create_users, role_ids, sides, settings, created_at, created_by, updated_at, updated_by, version)
+                    VALUES (@name, @name, @name, 'oidc', 1, 1, 1, '[]', '["plant"]', '{}', 1, '', 1, '', 1)
+                    """, new { name });
+                await tx.ExecuteAsync("UPDATE security_users SET source = @name WHERE id = @Id", new { name, deputy.Id });
+            });
+            await providers.UpdateAsync(access, name, new ProviderInput { Position = 2 }, 1).Throws(SecurityErrors.CannotGrant);
+            await server.Db.WriteAsync(tx => tx.ExecuteAsync("UPDATE security_users SET source = 'local' WHERE id = @Id", new { deputy.Id }));
+        }
+
+        // Wer selbst freigeben darf, darf es weiterhin, und nach dem Ende jeder.
+        var dora = (await server.Db.ReadAsync(r => r.ScalarAsync<string>("SELECT id FROM security_users WHERE user_name = 'dora'")))!;
+        var greta = await server.CreateUserAsync("greta", rights);
+        await users.UpdateAsync(server.System, greta.Id, new UserUpdate { RoleIds = new Optional<IReadOnlyList<string>>([.. greta.Roles.Select(r => r.Id), approver], true) }, greta.Version);
+        await users.SetPasswordAsync((await factory.ForUserAsync(greta.Id, Side.Management))!, dora, password);
+        server.Time.Advance(TimeSpan.FromDays(6));
+        await users.SetPasswordAsync((await factory.ForUserAsync(helga.Id, Side.Management))!, dora, password);
+    }
+
+    /// <summary>Was jemand auf einer Seite nicht mehr darf, darf dort auch seine Vertretung nicht mehr.</summary>
+    [DbTheory]
+    public async Task A_deputy_loses_a_side_together_with_the_person(DatabaseKind kind)
+    {
+        await using var server = await WindfangFixture.StartAsync(kind);
+        var approver = await server.BuiltInRoleAsync(BuiltInRoles.Approver);
+        var route = await server.CreateRouteAsync(officeDecides: true);
+        await server.GrantAsync(route, approver, RouteRight.Approve);
+        var frank = await server.CreatePersonAsync("frank", [Side.Office, Side.Plant], approver);
+        var dora = await server.CreatePersonAsync("dora", [Side.Office, Side.Plant]);
+        await DeputyAsync(server, "d1", frank.Id, dora.Id, server.Time.GetUtcNow(), server.Time.GetUtcNow().AddDays(5));
+        async Task<(bool Office, bool Plant)> MayAsync() => (await OnAsync(Side.Office), await OnAsync(Side.Plant));
+        async Task<bool> OnAsync(Side side) => (await server.Get<IAccessFactory>().ForUserAsync(dora.Id, side))!.HasOnRoute(route, RouteRight.Approve);
+        Assert.Equal((true, true), await MayAsync());
+
+        await server.Get<UserService>().UpdateAsync(server.System, frank.Id, new UserUpdate { Sides = new Optional<IReadOnlyList<Side>>([Side.Office], true) }, frank.Version);
+        Assert.Equal((true, false), await MayAsync());
+
+        // Ebenso, wenn sein Anmeldedienst ausgeschaltet ist: Dann hat er keine Seite mehr.
+        await server.Db.WriteAsync(async tx =>
+        {
+            await tx.ExecuteAsync(
+                """
+                INSERT INTO security_providers (id, name, name_key, kind, enabled, position, create_users, role_ids, sides, settings, created_at, created_by, updated_at, updated_by, version)
+                VALUES ('werk', 'werk', 'werk', 'oidc', 0, 1, 1, '[]', '["office","plant"]', '{}', 1, '', 1, '', 1)
+                """);
+            await tx.ExecuteAsync("UPDATE security_users SET source = 'werk' WHERE id = @Id", new { frank.Id });
+            await server.Get<IRouteRights>().ChangedAsync(tx);
+        });
+        Assert.Equal((false, false), await MayAsync());
+    }
+
+    private static Task DeputyAsync(WindfangFixture server, string id, string person, string deputy, DateTimeOffset from, DateTimeOffset until) => server.Db.WriteAsync(async tx =>
+    {
+        await tx.ExecuteAsync("INSERT INTO approval_deputies (id, person_id, deputy_id, starts_at, ends_at, created_at, created_by) VALUES (@id, @person, @deputy, @from, @until, @from, '')", new { id, person, deputy, from, until });
+        await server.Get<IRouteRights>().ChangedAsync(tx);
+    });
+
     private static async Task<string> RoleAsync(WindfangFixture server, string name) => (await server.Get<RoleService>().CreateAsync(server.System, new RoleInput { Name = name })).Id;
 }

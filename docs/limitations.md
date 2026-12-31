@@ -45,13 +45,17 @@ What is missing or different than you might expect. Windfang stands at a sensiti
 - **A shipment** holds at most 200 files and no two whose names differ only in upper and lower case, because Windows could not store them next to each other.
 - **Four eyes and API keys:** if somebody hands in with an API key they know and then approves as a person, Windfang cannot tell that it was the same one. Give keys to programs, not to people who approve.
 - **A later check** can notice something in a shipment that was released without a person. If it still lies ready, it waits for an approval again. If it has been collected already, it stays *collected*, but cannot be collected a second time; hand it in again if somebody needs it.
+- **An exception** is for the files somebody decided about and for what the check said about them. If a later check says anything else, the shipment is held again and needs a new decision, also if it was already ready. If it has been collected already, it stays *collected*, but cannot be collected a second time.
+- **Every new check counts for the approval,** also with the same result. If one ends while you are reading, you are asked to look again.
+- **A download that is running** ends when something is found, the shipment is held or recalled, or the account is locked or loses the right. The server looks before every file and every 64 MB; what has left by then has left. Signing out, a new password or a deleted API key only stop the next download, not the one that is running.
 - **The slip inside a signed package** is in the default language of the server, not in that of the person who collects.
 
 ## Operation
 
 - **One server.** There is no high availability. SQLite is for exactly one server; a second one on the same data folder refuses to start. Several servers need PostgreSQL, the same master key, the same vault folder and the same folder `zertifikate`. We have not tried that with shipments: every server tests the scanners itself, and the page shows the result that came last.
 - **Backups do not contain the vault.** After a loss open shipments have to be handed in again. See [backup.md](backup.md#restore).
-- **Memory** grows with the number of uploads at the same time. In our test, 16 at once took between 600 and 950 MB; afterwards we reduced the share for uploads and did not measure again. A single upload of 10 GB stayed below 300 MB.
+- **Memory** grows with the number of uploads at the same time. In our test, 16 at once took between 600 and 950 MB; afterwards we changed the share for uploads and did not measure again. It is now 128 MB for the office and 128 MB for the plant. A single upload of 10 GB stayed below 300 MB.
+- **Very slow uploads:** one account gets at most half of its side's share, so it cannot stop the others. Several accounts together that send as slowly as is just allowed can still make the uploads of their own side wait, but not those of the other side. A piece of 16 MB has to arrive within about ten minutes (some 30 KB per second).
 - **Deleted keys** can remain for some hours in the write-ahead log of SQLite and in older backups, encrypted with the master key. PostgreSQL decides itself when it overwrites deleted rows.
 - **PostgreSQL** is tested with version 18.
 - **Linux** needs glibc 2.28 or newer; tested on Debian 13, Ubuntu 24.04, Fedora 45 and CentOS Stream 10. Alpine Linux (musl) does not work.

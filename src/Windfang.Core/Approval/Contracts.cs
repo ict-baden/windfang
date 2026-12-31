@@ -68,7 +68,15 @@ public sealed record DecisionInfo
 
     /// <summary>Der Absender hat selbst freigegeben; Oberfläche und Nachweis nennen das dauerhaft.</summary>
     public required bool Own { get; init; }
+
+    /// <summary>Nur bei <see cref="DecisionKind.Exception"/>: die nicht prüfbaren Dateien, über die entschieden wurde, je mit dem Lauf, dessen Befund dabei galt.</summary>
+    public IReadOnlyList<CoveredFile> Covers { get; init; } = [];
 }
+
+/// <summary>Datei und Lauf, für die eine Ausnahme gilt.</summary>
+/// <param name="FileId">Datei.</param>
+/// <param name="RunId">Lauf der Prüfung.</param>
+public sealed record CoveredFile(string FileId, string RunId);
 
 /// <summary>Was der Handelnde mit einer Sendung gerade tun darf, für die Oberfläche. Die Vorgänge prüfen selbst noch einmal.</summary>
 /// <param name="Approve">Freigeben.</param>
@@ -89,6 +97,12 @@ public interface IApprovals
     /// menschliche Freigabe bereit und ist jetzt etwas aufgefallen, wartet es wieder auf eine.
     /// </summary>
     Task InspectedAsync(DbTx tx, string shipmentId);
+
+    /// <summary>
+    /// Zu jeder nicht prüfbaren Datei gibt es eine Ausnahme, die für ihren heutigen Befund gilt. Danach entscheidet das Modul <c>inspection</c>, ob eine Sendung nach einer erneuten Prüfung
+    /// weiter warten oder bereitliegen darf oder angehalten wird.
+    /// </summary>
+    Task<bool> IsExceptedAsync(DbSession session, string shipmentId);
 
     /// <summary>Entscheidungen zu einer Sendung nach Zeit, ohne Prüfung von Rechten.</summary>
     Task<IReadOnlyList<DecisionInfo>> DecisionsAsync(DbSession session, string shipmentId);

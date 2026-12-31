@@ -5,6 +5,7 @@ using Windfang.Core.Approval;
 using Windfang.Core.Audit;
 using Windfang.Core.Data;
 using Windfang.Core.Inspection;
+using Windfang.Core.Routes;
 using Windfang.Core.Security;
 using Windfang.Core.Vault;
 
@@ -20,7 +21,7 @@ internal sealed class PickupService(Db db, IServiceProvider services, IVault vau
     private static readonly TimeSpan Together = TimeSpan.FromHours(12);
 
     /// <summary>So viel geht hinaus, bevor der Stand vermerkt und nachgesehen wird, ob die Sendung noch herausgegeben werden darf.</summary>
-    internal const long Segment = 64L * 1024 * 1024;
+    internal const long Segment = PickupSegment.Bytes;
 
     private const int BufferBytes = 256 * 1024;
 
@@ -108,14 +109,32 @@ internal sealed class PickupService(Db db, IServiceProvider services, IVault vau
     }, ct);
 
     /// <summary>
-    /// Vermerkt vor dem Senden, bis wohin es gleich geht, damit auch nach einem Absturz des Servers ein fortgesetzter Abruf als vollständig zählt. <c>false</c>, wenn die Sendung nicht mehr
-    /// herausgegeben werden darf: Ein Fund oder ein Zurückziehen beendet auch laufende Abrufe.
+    /// Vermerkt vor dem Senden, bis wohin es gleich geht, damit auch nach einem Absturz des Servers ein fortgesetzter Abruf als vollständig zählt, und fragt in derselben Transaktion, ob es
+    /// weitergehen darf.
     /// </summary>
-    private Task<bool> ProgressAsync(string pickupId, string fileId, long bytes, CancellationToken ct) => db.WriteAsync(async tx =>
+    private Task ProgressAsync(string pickupId, string fileId, long bytes, CancellationToken ct) => db.WriteAsync(async tx =>
     {
+        await RequireOngoingAsync(tx, pickupId);
         await tx.ExecuteAsync("UPDATE pickup_files SET bytes = @bytes WHERE pickup_id = @pickupId AND file_id = @fileId AND bytes < @bytes", new { bytes, pickupId, fileId });
-        return await tx.ScalarAsync<string>("SELECT s.state FROM shipments s JOIN pickups p ON p.shipment_id = s.id WHERE p.id = @pickupId", new { pickupId }) is "available" or "collected" or "expired";
     }, ct);
+
+    public Task RequireOngoingAsync(string pickupId, CancellationToken ct = default) => db.ReadAsync(async r =>
+    {
+        await RequireOngoingAsync(r, pickupId);
+        return true;
+    }, ct);
+
+    /// <summary>
+    /// Die eine Stelle, die laufende Abrufe beendet, bei Dateien und Paketen: nach einem Fund, einem Halt oder dem Zurückziehen, und wenn der Abholer gesperrt ist oder an der Strecke nichts mehr
+    /// abholen darf. Nur das Ende der Bereitstellung bricht nichts ab, was schon begonnen hat.
+    /// </summary>
+    private async Task RequireOngoingAsync(DbSession session, string pickupId)
+    {
+        var pickup = await session.FirstAsync<PickupRow>("SELECT p.shipment_id, p.actor, s.route_id, s.state FROM pickups p JOIN shipments s ON s.id = p.shipment_id WHERE p.id = @pickupId", new { pickupId });
+        if (pickup?.State is "available" or "collected" or "expired" && await services.GetRequiredService<IRoutes>().GetAsync(session, pickup.RouteId) is { } route
+            && await services.GetRequiredService<IAccessFactory>().ForAsync(session, PrincipalRef.FromColumn(pickup.Actor)!, route.To) is { } now && now.HasOnRoute(route.Id, RouteRight.Collect)) return;
+        throw ApprovalErrors.NotReleased.With(("reason", "withdrawn"));
+    }
 
     /// <summary>Ist jede Datei der Sendung einmal ganz hinausgegangen, gilt sie als abgeholt.</summary>
     private async Task CheckCollectedAsync(DbTx tx, PickupRow pickup)
@@ -164,7 +183,7 @@ internal sealed class PickupService(Db db, IServiceProvider services, IVault vau
                 while (position < end)
                 {
                     var until = Math.Min(end, position + Segment);
-                    if (!await owner.ProgressAsync(PickupId, file.FileId, joins ? until : 0, ct)) throw ApprovalErrors.NotReleased.With(("reason", "withdrawn"));
+                    await owner.ProgressAsync(PickupId, file.FileId, joins ? until : 0, ct);
                     while (position < until)
                     {
                         var read = await content.ReadAsync(position, buffer.AsMemory(0, (int)Math.Min(BufferBytes, until - position)), ct);

@@ -412,26 +412,16 @@ internal sealed class InspectionQueue(
             return;
         }
         if (verdict == Verdict.Blocked) await LateAsync(tx, shipment, judgement);
-        else if (!failed && shipment.State == ShipmentState.Available)
+        else if (!failed && shipment.State is ShipmentState.AwaitingApproval or ShipmentState.Available)
         {
-            // Vorher prüfbar, jetzt nicht mehr: Die Freigabe galt für eine vollständige Prüfung
-            if (verdict == Verdict.Unchecked && await WasBetterAsync(tx, runs)) await Flow.MoveAsync(tx, id, ShipmentState.Available, ShipmentState.Held, Actor.System(), reason);
-            else await Approvals.InspectedAsync(tx, id);
+            // Nicht prüfbar, und über diesen Befund hat noch niemand entschieden: Das tut wieder eine Person mit dem Recht dazu, nicht nebenbei der Freigeber
+            if (verdict == Verdict.Unchecked && !await Approvals.IsExceptedAsync(tx, id)) await Flow.MoveAsync(tx, id, shipment.State, ShipmentState.Held, Actor.System(), reason);
+            else if (shipment.State == ShipmentState.Available) await Approvals.InspectedAsync(tx, id);
         }
     }
 
     private static Scan Restore(ScanRow row, HashSet<string> required) => new(row.Scanner, row.ScannerName, required.Contains(row.Scanner), new ScanResult(EnumText.Parse<ScanOutcome>(row.Outcome), row.Threat, row.Reason,
         row.Reason is null || ScannerReasons.IsTransient(row.Reason), row.Scanner, row.Engine, row.SignaturesAt, row.SignatureStamp, TimeSpan.Zero));
-
-    private static async Task<bool> WasBetterAsync(DbTx tx, IReadOnlyList<RunRow> runs)
-    {
-        foreach (var run in runs.Where(r => r.VerdictValue == Verdict.Unchecked))
-        {
-            var before = await tx.ScalarAsync<string>("SELECT verdict FROM inspections WHERE shipment_file_id = @ShipmentFileId AND run < @Run AND state = 'done' ORDER BY run DESC LIMIT 1", new { run.ShipmentFileId, run.Run });
-            if (before is not null && EnumText.Parse<Verdict>(before) < Verdict.Unchecked) return true;
-        }
-        return false;
-    }
 
     /// <summary>
     /// Sperrt, was schon weiter war. Ein Regelverstoß kann dabei nur aus inzwischen strengeren Regeln folgen: Er hält Bereitliegendes auf, macht Abgeholtes aber nicht im Nachhinein verdächtig.

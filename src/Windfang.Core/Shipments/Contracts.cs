@@ -242,7 +242,7 @@ public interface IShipmentFlow
     /// <summary>Hängt etwas an die Zeitleiste, das den Zustand nicht ändert.</summary>
     Task NoteAsync(DbTx tx, string shipmentId, Actor actor, string kind, IReadOnlyDictionary<string, object?>? args = null);
 
-    /// <summary>Trägt das Ergebnis einer Prüfung an einer Datei ein.</summary>
+    /// <summary>Trägt das Ergebnis einer Prüfung an einer Datei ein und erhöht die Fassung der Sendung: Eine Entscheidung gilt nur für die Befunde, die der Handelnde gesehen hat.</summary>
     Task SetResultAsync(DbTx tx, string fileId, string? typeId, Verdict verdict);
 }
 
@@ -256,11 +256,24 @@ public enum PickupForm
     Package,
 }
 
+/// <summary>Abschnitt beim Herausgeben.</summary>
+public static class PickupSegment
+{
+    /// <summary>So viel geht höchstens hinaus, bevor wieder nachgesehen wird, ob die Sendung noch herausgegeben werden darf.</summary>
+    public const long Bytes = 64L * 1024 * 1024;
+}
+
 /// <summary>Abholungen festhalten. Jede begonnene steht im Systemverlauf.</summary>
 public interface IPickups
 {
     /// <summary>Beginnt eine Abholung, bevor das erste Byte hinausgeht; liefert ihre Kennung.</summary>
     Task<string> BeginAsync(DbTx tx, ReleaseTicket ticket, PickupForm form);
+
+    /// <summary>
+    /// Wirft <see cref="ApprovalErrors.NotReleased"/>, wenn die Sendung inzwischen nicht mehr herausgegeben werden darf oder der Abholer hier nichts mehr abholen darf. Wer einen Inhalt sendet,
+    /// fragt vor jedem Abschnitt (höchstens <see cref="PickupSegment.Bytes"/>) und bricht dann die Verbindung ab.
+    /// </summary>
+    Task RequireOngoingAsync(string pickupId, CancellationToken ct = default);
 
     /// <summary>Vermerkt, wie viel von einer Datei gesendet wurde. Sind alle vollständig, gilt die Sendung als abgeholt. „Vollständig gesendet“ heißt nicht „angekommen“.</summary>
     Task ServedAsync(string pickupId, string fileId, long bytes, bool complete, CancellationToken ct = default);

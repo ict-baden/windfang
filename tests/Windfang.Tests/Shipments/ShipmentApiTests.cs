@@ -250,5 +250,94 @@ public sealed class ShipmentApiTests
         Assert.Equal(("collected", "apiClient", "apiClient"), ((string)detail["state"]!, (string)detail["sender"]!["kind"]!, (string)detail["pickups"]![0]!["by"]!["kind"]!));
     }
 
+    /// <summary>Wer ein Paket gerade abholt, bekommt nach einem Fund, nach dem Zurückziehen oder mit gesperrtem Konto nichts mehr, wie bei einer einzelnen Datei.</summary>
+    [Theory]
+    [InlineData("finding")]
+    [InlineData("recall")]
+    [InlineData("lock")]
+    public async Task A_running_package_stops_as_soon_as_it_may_not_leave_any_more(string what)
+    {
+        await using var server = await ShipmentServer.StartAsync();
+        var ready = await server.ReleaseAsync(("a.bin", RandomNumberGenerator.GetBytes(3_000_000)), ("b.bin", RandomNumberGenerator.GetBytes(3_000_000)));
+        var plant = await server.SignInAsync(BuiltInRoles.Collector, Side.Plant);
+        using var answer = await plant.OpenAsync($"/shipments/{ready.Id}/package");
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        await using var body = await answer.Content.ReadAsStreamAsync();
+        var buffer = new byte[4096];
+        long received = await body.ReadAsync(buffer);
+        Assert.True(received > 0);
+
+        // Mehr als die erste Datei kann noch nicht unterwegs sein: Der Server wartet darauf, dass jemand liest.
+        if (what == "finding") await server.MoveAsync(ready.Id, ShipmentState.Available, ShipmentState.Rejected);
+        else if (what == "recall") await server.Shipments.RecallAsync(server.Sender, ready.Id, null);
+        else await server.Fixture.Get<UserService>().BulkAsync(server.Fixture.System, "lock", [server.Collector.Actor.Id!]);
+
+        await Assert.ThrowsAnyAsync<Exception>(async () =>
+        {
+            while (await body.ReadAsync(buffer) is > 0 and var read) received += read;
+            Assert.Equal(answer.Content.Headers.ContentLength, received); // ein vorzeitiges Ende ist auch ein Abbruch
+            received = long.MaxValue;
+        });
+        Assert.InRange(received, 1, 4_000_000);
+        Assert.Equal(0, await server.Db.ReadAsync(r => r.ScalarAsync<long>("SELECT COUNT(*) FROM pickup_files WHERE complete = 1")));
+    }
+
+    /// <summary>Ein Stück, das angekündigt ist und nicht kommt, hält weder andere Absender noch die andere Seite auf.</summary>
+    [Fact]
+    public async Task One_sender_who_never_finishes_does_not_stop_the_others()
+    {
+        const int Large = 128 << 20;
+        await using var server = await ShipmentServer.StartAsync(configure: o => o with { MaxRequestMegabytes = 128 });
+        await server.PersonAsync(BuiltInRoles.Sender, Side.Office, "-2");
+        var back = await server.Fixture.Get<FakeRoutes>().AddAsync(server.Fixture, "Messwerte", r => r with { From = Side.Plant, To = Side.Office });
+        await server.PersonAsync(BuiltInRoles.Sender, Side.Plant);
+        var (slow, other, plant) = (await server.SignInAsync(BuiltInRoles.Sender, Side.Office), await server.SignInAsync(BuiltInRoles.Sender, Side.Office, "-2"), await server.SignInAsync(BuiltInRoles.Sender, Side.Plant));
+
+        async Task<string> AnnounceAsync(TestClient client, string route, long size)
+        {
+            var id = (string)(await client.PostAsync("/shipments", new { routeId = route, subject = "S", purpose = "Z" }).Ok(HttpStatusCode.Created))["id"]!;
+            await client.PostAsync($"/shipments/{id}/files", new { name = "a.bin", size }).Ok(HttpStatusCode.Created);
+            return $"/shipments/{id}/files/1/content?offset=0";
+        }
+
+        using var endless = new Endless(Large);
+        var stuck = slow.SendAsync(HttpMethod.Patch, await AnnounceAsync(slow, server.Route.Id, Large), endless, ("X-Content-SHA256", new string('0', 64)));
+        await endless.Reading.WaitAsync(TimeSpan.FromMinutes(1));
+        foreach (var (client, route) in new[] { (other, server.Route.Id), (plant, back.Id) })
+        {
+            await client.SendAsync(HttpMethod.Patch, await AnnounceAsync(client, route, 4), Chunk([1, 2, 3, 4]), ("X-Content-SHA256", VaultTests.Sha([1, 2, 3, 4]))).WaitAsync(TimeSpan.FromMinutes(1)).Ok();
+        }
+        Assert.False(stuck.IsCompleted);
+        endless.End();
+        await stuck.Fails(CommonErrors.BadRequest); // zu früh zu Ende
+    }
+
+    /// <summary>Kündigt viel an, schickt etwas und dann nichts mehr. <see cref="Reading"/> ist fertig, sobald der Server liest: Mehr als einen Puffer nimmt ihm vorher niemand ab.</summary>
+    private sealed class Endless : HttpContent
+    {
+        private readonly TaskCompletionSource _reading = new(TaskCreationOptions.RunContinuationsAsynchronously), _end = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly long _length;
+
+        public Endless(long length) => (_length, Headers.ContentType) = (length, new MediaTypeHeaderValue("application/octet-stream"));
+
+        public Task Reading => _reading.Task;
+
+        public void End() => _end.TrySetResult();
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            await stream.WriteAsync(new byte[1 << 20]);
+            await stream.FlushAsync();
+            _reading.TrySetResult();
+            await _end.Task;
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = _length;
+            return true;
+        }
+    }
+
     private static ByteArrayContent Chunk(ReadOnlySpan<byte> bytes) => new(bytes.ToArray()) { Headers = { ContentType = new MediaTypeHeaderValue("application/octet-stream") } };
 }

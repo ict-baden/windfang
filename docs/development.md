@@ -176,7 +176,8 @@ General permissions (`Permissions`) count only in the administration. On the off
 | `View` | on every side, also in the administration |
 
 - `access.HasOnRoute(routeId, right)` answers for the present side, `access.RoutesWith(right)` lists the routes for a query. No endpoint and no service compares sides itself.
-- **Deputies** are part of that: while an entry in `approval_deputies` runs, `HasOnRoute(…, Approve)` is true for the deputy too. `access.DeputyFor(routeId)` names the persons represented; record them with the decision.
+- **Deputies** are part of that: while an entry in `approval_deputies` runs, `HasOnRoute(…, Approve)` is true for the deputy too. `access.DeputyFor(routeId)` names the persons represented; record them with the decision. It counts only on sides the represented person may still use.
+- **Changing somebody else's account** always goes through `RightsGuard.RequireCoversAsync`: whoever does it needs every right the account has or will have through its roles and through running or future deputies.
 - **Rights are kept in memory.** Whoever changes `routes` (side, state, `office_decides`) or `approval_deputies` calls `IRouteRights.ChangedAsync(tx)` in the same transaction.
 - `GET|PUT /routes/{id}/roles` exists, and so does the card for it: `routeRightsCard({ routeId, editable, emergency, ctx })` in `ui/pages/security-route-rights.js`.
 - An administrator has no rights on routes until somebody grants them, and that is in the audit log.
@@ -185,9 +186,11 @@ General permissions (`Permissions`) count only in the administration. On the off
 ### The shipment and its gate
 
 - Only `IShipmentFlow.MoveAsync` changes the state of a shipment, with the state the caller expects. `ShipmentTransitions` holds every allowed transition.
-- `inspection` moves a shipment from `checking` to `awaitingApproval`, `held` or `rejected` and then calls `IApprovals.InspectedAsync(tx, id)`. Everything after that, also the direct way to `available` with `whenNotice`, belongs to `approval`. It calls the same method when something that lies ready has been checked again: if no person approved it and the check now has a notice, it goes back to `awaitingApproval`.
+- `inspection` moves a shipment from `checking` to `awaitingApproval`, `held` or `rejected` and then calls `IApprovals.InspectedAsync(tx, id)`. Everything after that, also the direct way to `available` with `whenNotice`, belongs to `approval`. It calls the same method when something that lies ready has been checked again: if no person approved it and the check now has a notice, it goes back to `awaitingApproval`. If a file cannot be checked any more and `IApprovals.IsExceptedAsync` finds no exception for exactly this finding, `inspection` moves the shipment to `held`.
+- `IShipmentFlow.SetResultAsync` raises the version of the shipment with every result, so a decision based on an older one is refused.
 - Mails about shipments come from `ShipmentNotifier` only (module `shipments`). It hangs on `MoveAsync` and sends at most one mail per person and event. Do not enqueue one of your own for a change of state; `approval` calls `WaitingAsync` when a person has to decide.
 - Only `IReleaseGate.CheckAsync` creates a `ReleaseTicket` (its constructor is internal), and `IVault.OpenForPickupAsync` accepts nothing else.
+- Whoever sends contents calls `IPickups.RequireOngoingAsync` before every file and at least every 64 MB (`PickupSegment.Bytes`) and lets the exception end the connection.
 - `ShipmentManifest.Sha256` is what inspection and approval refer to.
 - **Confirming once more who one is:** `IReauthentication.ConfirmAsync(access, proof)`, outside of transactions. In the interface `confirmationInput()` from the kit asks for the password or opens the provider; its `proof()` goes into the request as it is.
 

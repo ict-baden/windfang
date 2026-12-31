@@ -4,6 +4,7 @@ using IctBaden.Inspection;
 using Windfang.Core;
 using Windfang.Core.Approval;
 using Windfang.Core.Data;
+using Windfang.Core.Inspection;
 using Windfang.Core.Operations;
 using Windfang.Core.Routes;
 using Windfang.Core.Security;
@@ -83,6 +84,81 @@ public sealed class WholeFlowTests
             Assert.All(all, m => Assert.Equal("shipment", m.Kind));
             seen = all.Count;
             return string.Join(", ", lines);
+        }
+    }
+
+    /// <summary>
+    /// Eine Ausnahme gilt für die Datei und den Befund, über die jemand entschieden hat. Was sich erst später nicht prüfen lässt, wartet auf eine neue, und jede Prüfung erhöht die Fassung: Niemand
+    /// gibt über einen Befund frei, den er nicht gesehen hat.
+    /// </summary>
+    [DbTheory]
+    public async Task An_exception_covers_only_the_file_and_the_finding_it_was_given_for(DatabaseKind kind)
+    {
+        var inspector = new FakeInspector();
+        await using var s = await InspectionServer.StartWholeAsync(kind, new RouteInput { AllowUnchecked = true }, inspector);
+        var server = s.Server;
+        var (shipments, approvals) = (server.Get<ShipmentService>(), server.Get<ApprovalService>());
+        var (sender, ivo, frank, paul) = (await PersonAsync(BuiltInRoles.Sender, Side.Office), await PersonAsync(BuiltInRoles.Inspector, Side.Plant), await PersonAsync(BuiltInRoles.Approver, Side.Plant), await PersonAsync(BuiltInRoles.Collector, Side.Plant));
+        var unable = new Dictionary<string, string> { ["a.csv"] = "archive.encrypted" };
+        inspector.Findings = name => unable.TryGetValue(name, out var finding) ? [new Finding(finding, Verdict.Unchecked, "", new Dictionary<string, string>())] : [];
+
+        var draft = await shipments.CreateAsync(sender, new ShipmentDraft { RouteId = s.Route.Id, Subject = "Rezept 12", Purpose = "Neue Sorte" });
+        foreach (var name in new[] { "a.csv", "rezept.csv" })
+        {
+            var content = Encoding.UTF8.GetBytes("Menge;Zutat\n5;" + name);
+            var file = await shipments.AddFileAsync(sender, draft.Id, new ShipmentFileInput(name, content.Length));
+            await shipments.AppendAsync(sender, draft.Id, file.Position, 0, content, VaultTests.Sha(content));
+        }
+        var id = (await shipments.SubmitAsync(sender, draft.Id)).Id;
+        var held = await UntilAsync(ShipmentState.Held);
+        var waiting = await approvals.ExceptAsync(ivo, id, new DecisionInput(held.Version, "a.csv ist bekannt"));
+        Assert.Equal(ShipmentState.AwaitingApproval, waiting.State);
+
+        // Dasselbe Ergebnis noch einmal: Die Ausnahme trägt weiter, aber freigeben muss, wer den neuen Lauf gesehen hat.
+        await RenewAsync();
+        var again = await NowAsync();
+        Assert.Equal(ShipmentState.AwaitingApproval, again.State);
+        Assert.True(again.Version > waiting.Version);
+        await approvals.ApproveAsync(frank, id, new DecisionInput(waiting.Version)).Throws(ApprovalErrors.Outdated);
+
+        // Eine andere Datei wird nicht prüfbar: Darüber hat niemand entschieden.
+        unable["rezept.csv"] = "archive.encrypted";
+        await RenewAsync();
+        held = await NowAsync();
+        Assert.Equal((ShipmentState.Held, HoldKind.Content), (held.State, held.StateReason!.Hold));
+        await approvals.ApproveAsync(frank, id, new DecisionInput(held.Version)).Throws(ShipmentsErrors.State);
+        waiting = await approvals.ExceptAsync(ivo, id, new DecisionInput(held.Version, "Beide sind bekannt"));
+        await approvals.ApproveAsync(frank, id, new DecisionInput(waiting.Version));
+        Assert.NotNull((await CheckAsync()).Ticket);
+
+        // Auch Bereitliegendes bleibt mit demselben Befund liegen und wird mit einem anderen angehalten, selbst an derselben Datei.
+        await RenewAsync();
+        Assert.Equal(ShipmentState.Available, (await NowAsync()).State);
+        Assert.NotNull((await CheckAsync()).Ticket);
+        unable["a.csv"] = "type.unknown";
+        await RenewAsync();
+        Assert.Equal(ShipmentState.Held, (await NowAsync()).State);
+        Assert.Null((await CheckAsync()).Ticket);
+
+        async Task<IAccess> PersonAsync(string role, Side side) => (await server.Get<IAccessFactory>().ForUserAsync((await server.CreatePersonAsync(role, [side], await server.BuiltInRoleAsync(role))).Id, side))!;
+
+        async Task<ShipmentInfo> NowAsync() => (await server.Db.ReadAsync(r => shipments.GetAsync(r, id)))!;
+
+        Task<ReleaseResult> CheckAsync() => server.Db.ReadAsync(r => server.Get<IReleaseGate>().CheckAsync(r, paul, id));
+
+        // Fertig ist die erneute Prüfung, wenn jede Datei einen weiteren abgeschlossenen Lauf hat; mit dem letzten bewegt sich in derselben Transaktion auch die Sendung.
+        async Task RenewAsync()
+        {
+            var before = (await s.RunsAsync(id)).Count;
+            await s.RenewSignaturesAsync();
+            await InspectionServer.WaitAsync(async () => await s.RunsAsync(id) is var runs && runs.Count >= before + 2 && runs.All(r => r.State == InspectionState.Done), () => "Die Sendung wurde nicht erneut geprüft.");
+        }
+
+        async Task<ShipmentInfo> UntilAsync(ShipmentState state)
+        {
+            ShipmentInfo? now = null;
+            await InspectionServer.WaitAsync(async () => (now = await NowAsync()).State == state, () => $"Erwartet {state}, ist {now?.State} ({now?.StateReason?.Key})");
+            return now!;
         }
     }
 
