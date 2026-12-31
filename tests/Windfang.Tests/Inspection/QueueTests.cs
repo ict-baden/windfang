@@ -54,6 +54,8 @@ public sealed class QueueTests
         async Task<ShipmentInfo> UntilContentAsync(string id)
         {
             await InspectionServer.WaitAsync(() => Task.FromResult(s.Shipment(id) is { State: ShipmentState.Held, StateReason.Hold: HoldKind.Content }), () => "Die Datei wird endlos wiederholt.");
+            // Der Nachbau der Sendungen zeigt den Zustand schon, bevor die Datenbank das Ergebnis festgeschrieben hat
+            await InspectionServer.WaitAsync(async () => (await s.RunsAsync(id)).All(r => r.State != InspectionState.Running), () => "Eine Prüfung wird nicht fertig.");
             return s.Shipment(id);
         }
 
@@ -196,7 +198,7 @@ public sealed class QueueTests
         var inspector = new FakeInspector { Findings = _ => [new Finding(FindingIds.InspectionTooLarge, Verdict.Unchecked, "", new Dictionary<string, string>())] };
         await using var s = await InspectionServer.StartQueueAsync(kind, inspector, InspectionServer.Quick);
         var id = await s.SubmitAsync("abbild.zip", "x");
-        await InspectionServer.WaitAsync(() => Task.FromResult(s.Shipment(id) is { State: ShipmentState.Held, StateReason.Hold: HoldKind.Content }), () => "Die Datei wird wiederholt.");
+        Assert.Equal(HoldKind.Content, (await s.UntilAsync(id, ShipmentState.Held)).StateReason?.Hold);
         Assert.Equal([InspectionState.Done], (await s.RunsAsync(id)).Select(r => r.State));
     }
 
