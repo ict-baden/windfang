@@ -26,6 +26,12 @@ const stage = await openStage(values.language);
 const demo = JSON.parse(readFileSync(new URL(`../../src/Windfang/wwwroot/i18n/demo.${values.language}.json`, import.meta.url), 'utf8'));
 const sample = (name, bytes) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.alloc(bytes, 'a') });
 
+/** Zeitzone, in der es gerade diese Stunde ist. Helle Bilder zeigen Tag, dunkle Nacht; „Guten Abend“ unter der Sonne passt nicht. */
+const zoneAt = hour => {
+  const ahead = (hour - new Date().getUTCHours() + 36) % 24 - 12;
+  return `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`;
+};
+
 /** Ansicht → wer sie zeigt und wie die Seite in Stellung kommt. */
 const VIEWS = {
   overview: ['sender', async p => {
@@ -62,7 +68,7 @@ try {
     const pages = {};
     for (const name of wanted) {
       const [who, show] = VIEWS[name];
-      const page = pages[who] ??= await stage.page(who, { colorScheme: scheme });
+      const page = pages[who] ??= await stage.page(who, { colorScheme: scheme, timezone: ['sender', 'approver'].includes(who) ? zoneAt(scheme === 'dark' ? 21 : 10) : undefined });
       await page.calm();
       await show(page);
       await page.calm();
