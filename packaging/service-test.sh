@@ -33,7 +33,7 @@ ready() {
         if run curl -kfsS http://127.0.0.1:9340/health/ready >/dev/null 2>&1; then return; fi
         sleep 1
     done
-    fail "Der Server wird nicht bereit (${1:-http://127.0.0.1:9340})."
+    fail "Der Server wird nicht bereit."
 }
 running() { # läuft, ohne zwischendurch gestorben zu sein, und nicht als root
     [ "$(run systemctl show -P ActiveState $unit)" = active ] || fail "Der Dienst läuft nicht."
