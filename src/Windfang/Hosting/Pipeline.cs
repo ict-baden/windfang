@@ -102,6 +102,11 @@ internal sealed partial class ErrorHandling(RequestDelegate next, Db db, ILogger
             case JsonException json:
                 return FromJson(json);
         }
+        if (db.IsFull(exception))
+        {
+            log.LogError("{Method} {Path}: Der Datenträger der Datenbank ist voll: {Message}", context.Request.Method, context.Request.Path, exception.Message);
+            return CommonErrors.DiskFull.Error();
+        }
         if (db.IsUnavailable(exception))
         {
             log.LogWarning("{Method} {Path}: Datenbank nicht verfügbar: {Message}", context.Request.Method, context.Request.Path, exception.Message);

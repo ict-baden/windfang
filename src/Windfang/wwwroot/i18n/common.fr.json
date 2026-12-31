@@ -25,6 +25,7 @@
   "common.tooMany": "Au plus {max, plural, one {# entrée} other {# entrées}}",
   "common.tooManyRequests": "Trop de tentatives. Patientez un instant.",
   "common.unavailable": "La base de données est momentanément injoignable. Réessayez dans un instant.",
+  "common.diskFull": "Le disque du serveur est plein. Prévenez l’administration. Vous pourrez continuer dès qu’il y aura de nouveau de la place.",
   "common.unit.characters": "caractères",
   "common.unit.days": "jours",
   "common.unit.gigabytes": "Go",

@@ -130,7 +130,7 @@ public sealed class FakeVault(TimeProvider time) : IVault
         lock (_blobs)
         {
             var announced = _blobs.Values.Where(b => b.Blob.State == BlobState.Uploading).Sum(b => b.Blob.Size - b.Blob.Received);
-            if (size + announced > FreeBytes) throw VaultErrors.DiskFull.With(("needed", (size >> 20) + 1), ("free", (FreeBytes - announced) >> 20));
+            if (size + announced > FreeBytes) throw VaultErrors.DiskFull.With(("needed", (size >> 20) + 1), ("free", (FreeBytes - announced) >> 20), ("reserve", 0));
             var blob = new VaultBlob(Ids.New(), BlobState.Uploading, size, 0, null);
             _blobs[blob.Id] = (blob, new MemoryStream());
             return blob;

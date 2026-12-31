@@ -1,7 +1,7 @@
 {
   "vault.chunkCorrupt": "Une partie du fichier est arrivée endommagée et doit être renvoyée.",
   "vault.corrupt": "Le fichier stocké est endommagé ou a été modifié. Il n’est pas remis.",
-  "vault.diskFull": "Espace insuffisant sur le serveur : {needed, number} Mo nécessaires, {free, number} Mo libres.",
+  "vault.diskFull": "Espace insuffisant sur le serveur : {needed, number} Mo nécessaires, {free, number} Mo disponibles. Les {reserve, number} Mo qui restent toujours libres et la place pour d’autres envois sont déjà déduits.",
   "vault.erased": "Le contenu a été supprimé. La somme de contrôle, les constats et les décisions restent.",
   "vault.folderUnavailable": "Le serveur n’accède pas au dossier de son coffre.",
   "vault.incomplete": "Le fichier n’est pas encore entièrement arrivé.",

@@ -196,6 +196,37 @@ public sealed class OperationsTests
         Assert.Equal("ok", (string)(await server.Anonymous("10.0.0.5").GetAsync("~/health/ready").Ok())["status"]!);
     }
 
+    /// <summary>„Nicht erreichbar“ schickte die Verwaltung auf die falsche Fährte: Es fehlt nur Platz.</summary>
+    [Fact]
+    public async Task A_full_disk_is_called_by_its_name()
+    {
+        await using var server = await WindfangFixture.StartAsync();
+        var admin = await server.SignInAsync();
+        await server.Db.WriteAsync(tx => tx.ScalarAsync<long>("PRAGMA max_page_count = 1")); // SQLite nimmt die jetzige Größe: Ab hier wächst die Datenbank nicht mehr
+        Answer? refused = null;
+        for (var i = 0; i < 500 && refused is null; i++)
+        {
+            var answer = await admin.PostAsync("/groups", new { name = $"Gruppe {i}", description = new string('x', 400) });
+            if ((int)answer.Status >= 300) refused = answer;
+        }
+        refused!.Is(CommonErrors.DiskFull);
+        await server.Db.WriteAsync(tx => tx.ScalarAsync<long>("PRAGMA max_page_count = 1000000"));
+        await admin.PostAsync("/groups", new { name = "Wieder Platz" }).Ok();
+    }
+
+    [Fact]
+    public async Task A_server_without_room_to_write_is_not_ready()
+    {
+        await using var server = await WindfangFixture.StartAsync();
+        var space = server.Get<DataSpace>();
+        space.Free = () => 10L << 20;
+        var full = await server.Anonymous().GetAsync("~/health/ready");
+        Assert.Equal((503, "unavailable"), ((int)full.Status, (string)full.Json["status"]!));
+        await server.Anonymous().GetAsync("~/health/live").Ok(); // ein Neustart hülfe nicht
+        space.Free = () => null; // ein Laufwerk, das seinen Platz nicht nennt
+        await server.Anonymous().GetAsync("~/health/ready").Ok();
+    }
+
     [Fact]
     public void Metric_labels_are_escaped()
     {

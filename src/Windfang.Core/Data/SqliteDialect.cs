@@ -137,6 +137,8 @@ public sealed class SqliteDialect : Dialect
     internal override bool IsUnavailable(Exception exception) =>
         exception is SqliteException { SqliteErrorCode: 5 or 6 or 8 or 10 or 13 or 14 }; // busy, locked, readonly, ioerr, full, cantopen
 
+    internal override bool IsFull(Exception exception) => exception is SqliteException { SqliteErrorCode: 13 }; // SQLITE_FULL
+
     /// <inheritdoc/>
     public override async Task<string> VersionAsync(DbSession session) => await session.ScalarAsync<string>("SELECT sqlite_version()") ?? "";
 

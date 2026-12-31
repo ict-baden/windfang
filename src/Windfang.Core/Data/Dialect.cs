@@ -62,6 +62,9 @@ public abstract partial class Dialect : IAsyncDisposable
     /// <summary>Datenbank nicht erreichbar.</summary>
     internal abstract bool IsUnavailable(Exception exception);
 
+    /// <summary>Kein Platz mehr auf dem Datenträger der Datenbank. Lesen geht dann noch.</summary>
+    internal abstract bool IsFull(Exception exception);
+
     /// <summary>Version des Datenbankservers bzw. der Bibliothek.</summary>
     public abstract Task<string> VersionAsync(DbSession session);
 

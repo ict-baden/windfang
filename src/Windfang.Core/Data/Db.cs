@@ -93,6 +93,9 @@ public sealed class Db(Dialect dialect, ILogger<Db> log) : IAsyncDisposable
     /// <summary>Die Ausnahme bedeutet, dass die Datenbank gerade nicht erreichbar oder nicht beschreibbar ist.</summary>
     public bool IsUnavailable(Exception exception) => dialect.IsUnavailable(exception);
 
+    /// <summary>Der Datenbank fehlt Platz auf dem Datenträger; ein Sonderfall von <see cref="IsUnavailable"/>.</summary>
+    public bool IsFull(Exception exception) => dialect.IsFull(exception);
+
     /// <inheritdoc/>
     public ValueTask DisposeAsync() => dialect.DisposeAsync();
 

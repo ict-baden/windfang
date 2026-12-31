@@ -122,7 +122,7 @@ internal sealed class VaultFiles(WindfangOptions options, DataFolder data, Vault
     /// <summary>Macht aus Fehlern des Dateisystems die Fehler des Moduls.</summary>
     public ApiException Translate(Exception exception)
     {
-        if (IsFull(exception)) return VaultErrors.DiskFull.With(("needed", limits.Reserve >> 20), ("free", (FreeBytes() ?? 0) >> 20));
+        if (IsFull(exception)) return CommonErrors.DiskFull.Error();
         return exception is SealBrokenException or FileNotFoundException && IsAvailable ? VaultErrors.Corrupt.Error() : VaultErrors.FolderUnavailable.Error();
     }
 

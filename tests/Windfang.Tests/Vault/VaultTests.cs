@@ -162,7 +162,7 @@ public sealed class VaultTests
         var vault = server.Get<IVault>();
         var first = await BeginAsync(server, 60L << 20);
         var full = await BeginAsync(server, 40L << 20, Other).Throws(VaultErrors.DiskFull);
-        Assert.Equal((41L, 22L), (full.Args["needed"], full.Args["free"])); // drei Viertel von dem, was noch frei ist
+        Assert.Equal((41L, 22L, 10L), (full.Args["needed"], full.Args["free"], full.Args["reserve"])); // drei Viertel von dem, was noch frei ist
         await BeginAsync(server, 20L << 20, Other);
         Assert.Equal(new VaultSpace(100L << 20, 80L << 20, 0), await vault.SpaceAsync());
         // Was ankommt, ist nicht mehr nur angekündigt, sondern belegt.

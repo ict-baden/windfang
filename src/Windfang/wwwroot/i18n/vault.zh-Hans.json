@@ -1,7 +1,7 @@
 {
   "vault.chunkCorrupt": "文件的一部分在传输中损坏，需重新发送。",
   "vault.corrupt": "存储的文件已损坏或被更改，不予交出。",
-  "vault.diskFull": "服务器空间不足：需要 {needed, number} MB，可用 {free, number} MB。",
+  "vault.diskFull": "服务器空间不足：需要 {needed, number} MB，可用 {free, number} MB。其中已扣除始终保留的 {reserve, number} MB 以及其他传送件所需的空间。",
   "vault.erased": "内容已删除。校验和、检查结果和决定仍保留。",
   "vault.folderUnavailable": "服务器无法访问其保险库文件夹。",
   "vault.incomplete": "文件尚未完整到达。",

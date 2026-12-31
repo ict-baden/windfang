@@ -1,7 +1,7 @@
 {
   "vault.chunkCorrupt": "Una parte del archivo llegó dañada y debe enviarse de nuevo.",
   "vault.corrupt": "El archivo almacenado está dañado o fue modificado. No se entrega.",
-  "vault.diskFull": "No hay espacio suficiente en el servidor: se necesitan {needed, number} MB y hay {free, number} MB libres.",
+  "vault.diskFull": "No hay espacio suficiente en el servidor: se necesitan {needed, number} MB y hay {free, number} MB disponibles. Ya están descontados {reserve, number} MB que siempre quedan libres y el espacio para otros envíos.",
   "vault.erased": "El contenido se ha eliminado. La suma de comprobación, los resultados y las decisiones permanecen.",
   "vault.folderUnavailable": "El servidor no puede acceder a la carpeta de su cámara.",
   "vault.incomplete": "El archivo aún no ha llegado completo.",

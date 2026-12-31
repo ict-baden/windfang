@@ -74,7 +74,7 @@ public sealed record ErrorInfo(string Code, string Key, IReadOnlyDictionary<stri
 /// <param name="Args">Werte für die Platzhalter.</param>
 public sealed record LocalizedText(string Key, IReadOnlyDictionary<string, object?>? Args = null);
 
-/// <summary>Allgemeine Fehler (1000–1009, 1011, 1013, 1015–1019).</summary>
+/// <summary>Allgemeine Fehler (1000–1009, 1011, 1013, 1015–1019, 1022).</summary>
 public static class CommonErrors
 {
     /// <summary>Der Name in der Zeile <c>Host</c> gehört nicht zu diesem Server.</summary>
@@ -88,6 +88,9 @@ public static class CommonErrors
 
     /// <summary>Datenbank oder Dienst gerade nicht verfügbar.</summary>
     public static readonly ErrorCode Unavailable = new(503, "WFG-1002", "common.unavailable");
+
+    /// <summary>Auf dem Datenträger des Servers ist kein Platz mehr; geschrieben wurde nichts.</summary>
+    public static readonly ErrorCode DiskFull = new(507, "WFG-1022", "common.diskFull");
 
     /// <summary>Eingaben ungültig, siehe Felder.</summary>
     public static readonly ErrorCode Invalid = new(422, "WFG-1003", "common.invalid");

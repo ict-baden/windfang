@@ -139,6 +139,7 @@ public sealed partial class OperationsModule : IModule
         services.AddRestoreCleanup<FoundationRestoreCleanup>();
         services.AddSingleton(sp => new DatabaseSize(ct => sp.GetRequiredService<Db>().ReadAsync(r => r.Dialect.SizeAsync(r), ct), sp.GetRequiredService<Clock>(), sp.GetRequiredService<ILogger<DatabaseSize>>()));
         services.AddSingleton<SystemInfoService>();
+        services.AddSingleton<DataSpace>();
         services.AddMetricSource<FoundationMetrics>();
         services.AddNoticeSource<FoundationNotices>();
         services.AddScheduledTask<NoticeCleanupTask>();

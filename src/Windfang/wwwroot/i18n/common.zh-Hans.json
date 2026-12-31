@@ -25,6 +25,7 @@
   "common.tooMany": "最多 {max} 项",
   "common.tooManyRequests": "尝试次数过多，请稍候。",
   "common.unavailable": "数据库暂时无法访问，请稍后重试。",
+  "common.diskFull": "服务器磁盘已满。请通知管理员，腾出空间后即可继续。",
   "common.unit.characters": "个字符",
   "common.unit.days": "天",
   "common.unit.gigabytes": "GB",

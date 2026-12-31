@@ -107,7 +107,9 @@ public sealed class PostgresDialect : Dialect
     internal override bool IsUnavailable(Exception exception) =>
         exception is PostgresException { SqlState: "57P01" or "57P02" or "57P03" or "53300" or "3D000" or "28P01" or "28000" }
         || (exception is NpgsqlException and not PostgresException && exception.InnerException is SocketException or IOException or TimeoutException)
-        || exception is SocketException;
+        || exception is SocketException || IsFull(exception);
+
+    internal override bool IsFull(Exception exception) => exception is PostgresException { SqlState: PostgresErrorCodes.DiskFull };
 
     /// <inheritdoc/>
     public override async Task<string> VersionAsync(DbSession session) => await session.ScalarAsync<string>("SHOW server_version") ?? "";

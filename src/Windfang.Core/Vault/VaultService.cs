@@ -46,7 +46,7 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
         var own = await AnnouncedAsync(tx, owner);
         var usable = free - (inspection.IsWithVault ? promised.Bytes : 0) - (await AnnouncedAsync(tx) - own) - limits.Reserve;
         var left = Math.Min(usable, (long)(usable * limits.OwnerShare)) - own;
-        if (OnDisk(size) > left) throw VaultErrors.DiskFull.With(("needed", ToMegabytes(OnDisk(size))), ("free", Math.Max(0, left) >> 20));
+        if (OnDisk(size) > left) throw VaultErrors.DiskFull.With(("needed", ToMegabytes(OnDisk(size))), ("free", Math.Max(0, left) >> 20), ("reserve", limits.Reserve >> 20));
     }
 
     /// <summary>Eine Ankündigung, die zu lange stillstand, zählte nicht mehr mit. Bevor der Upload weitergeht, muss der Platz wieder da sein.</summary>

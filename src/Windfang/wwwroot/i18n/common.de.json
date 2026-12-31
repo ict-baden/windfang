@@ -25,6 +25,7 @@
   "common.tooMany": "Höchstens {max, plural, one {# Eintrag} other {# Einträge}}",
   "common.tooManyRequests": "Zu viele Versuche. Bitte einen Moment warten.",
   "common.unavailable": "Die Datenbank ist gerade nicht erreichbar. Bitte gleich noch einmal versuchen.",
+  "common.diskFull": "Der Datenträger des Servers ist voll. Bitte der Verwaltung Bescheid geben. Sobald wieder Platz ist, geht es weiter.",
   "common.unit.characters": "Zeichen",
   "common.unit.days": "Tage",
   "common.unit.gigabytes": "GB",

@@ -1,7 +1,7 @@
 {
   "vault.chunkCorrupt": "A part of the file arrived damaged. It has to be sent again.",
   "vault.corrupt": "The stored file is damaged or was changed. It is not handed out.",
-  "vault.diskFull": "Not enough free space on the server: {needed, number} MB are needed, {free, number} MB are free.",
+  "vault.diskFull": "Not enough room on the server: {needed, number} MB are needed, {free, number} MB are available. This already leaves out {reserve, number} MB that always stay free, and room for other shipments.",
   "vault.erased": "The contents have been deleted. Checksum, findings and decisions remain.",
   "vault.folderUnavailable": "The server cannot reach its vault folder.",
   "vault.incomplete": "The file has not arrived completely yet.",

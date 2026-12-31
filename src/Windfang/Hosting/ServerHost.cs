@@ -196,14 +196,18 @@ internal static class ServerHost
         await context.Response.WriteAsJsonAsync(new { modules = context.RequestServices.GetRequiredService<WebFiles>().TextModules() }, WindfangJson.Api);
     });
 
-    /// <summary>Bereit, wenn die Datenbank antwortet; Einzelheiten stehen nur im Protokoll.</summary>
-    private static async Task<IResult> ReadyAsync(Db db, ILogger<ServerStart> log, CancellationToken ct)
+    /// <summary>
+    /// Bereit, wenn die Datenbank antwortet und im Datenordner noch Platz zum Schreiben ist: Auf einem vollen Datenträger gelingt das Lesen weiter, aber keine Anmeldung und keine Abgabe.
+    /// Einzelheiten stehen nur im Protokoll.
+    /// </summary>
+    private static async Task<IResult> ReadyAsync(Db db, DataSpace space, ILogger<ServerStart> log, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(3));
         try
         {
             await db.ReadAsync(r => r.ScalarAsync<long>("SELECT 1"), limit.Token);
+            if (space.IsFull) throw new IOException("Der Datenträger mit dem Datenordner ist voll.");
             return Results.Json(new HealthState("ok"), WindfangJson.Api);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)

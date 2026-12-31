@@ -572,7 +572,7 @@ internal static class CommandLine
         }
         catch (Exception ex) when (db.IsUnavailable(ex))
         {
-            throw new ConfigurationException($"Die Datenbank ist nicht erreichbar: {ex.Message}");
+            throw new ConfigurationException(db.IsFull(ex) ? "Der Datenträger der Datenbank ist voll. Erst Platz schaffen, dann den Befehl wiederholen." : $"Die Datenbank ist nicht erreichbar: {ex.Message}");
         }
         Console.WriteLine("Aufgeräumt: Sitzungen beendet, Alleinrechte gelöst, offene Arbeiten des alten Standes angehalten. Die Server können wieder starten.");
         return 0;
@@ -663,7 +663,7 @@ internal static class CommandLine
         }
         catch (Exception ex) when (db.IsUnavailable(ex))
         {
-            throw new ConfigurationException($"Die Datenbank ist nicht erreichbar: {ex.Message}");
+            throw new ConfigurationException(db.IsFull(ex) ? "Der Datenträger der Datenbank ist voll. Erst Platz schaffen, dann den Befehl wiederholen." : $"Die Datenbank ist nicht erreichbar: {ex.Message}");
         }
     }
 

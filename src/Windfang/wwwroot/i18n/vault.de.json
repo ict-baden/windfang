@@ -1,7 +1,7 @@
 {
   "vault.chunkCorrupt": "Ein Teil der Datei kam beschädigt an und muss noch einmal geschickt werden.",
   "vault.corrupt": "Die gespeicherte Datei ist beschädigt oder verändert. Sie wird nicht herausgegeben.",
-  "vault.diskFull": "Auf dem Server ist zu wenig Platz: Gebraucht werden {needed, number} MB, frei sind {free, number} MB.",
+  "vault.diskFull": "Auf dem Server ist zu wenig Platz: Gebraucht werden {needed, number} MB, verfügbar sind {free, number} MB. Schon abgezogen sind {reserve, number} MB, die immer frei bleiben, und der Platz für andere Sendungen.",
   "vault.erased": "Der Inhalt ist gelöscht. Prüfsumme, Befund und Entscheidungen bleiben.",
   "vault.folderUnavailable": "Der Server erreicht den Ordner seines Tresors nicht.",
   "vault.incomplete": "Die Datei ist noch nicht vollständig angekommen.",
