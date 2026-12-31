@@ -7,7 +7,7 @@
   "findings.archive.damaged.text": "L’archive est endommagée ou incomplète.",
   "findings.archive.duplicate.advice": "Faites recréer l’archive avec des noms uniques.",
   "findings.archive.duplicate.text": "Deux entrées de l’archive donnent le même fichier sous Windows. L’une écraserait l’autre.",
-  "findings.archive.encrypted.advice": "Demandez l’archive sans mot de passe. Le passage par le sas est déjà protégé.",
+  "findings.archive.encrypted.advice": "Demandez l’archive sans mot de passe. Le passage par Windfang est déjà protégé.",
   "findings.archive.encrypted.text": "Le contenu est chiffré et n’a pas pu être contrôlé.",
   "findings.archive.gap.advice": "Faites recréer l’archive. Si le message persiste, demandez avec quel programme elle a été créée.",
   "findings.archive.gap.text": "L’archive contient des données qui ne figurent dans aucun index.",

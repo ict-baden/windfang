@@ -7,7 +7,7 @@
   "findings.archive.damaged.text": "Das Archiv ist beschädigt oder unvollständig.",
   "findings.archive.duplicate.advice": "Lassen Sie das Archiv mit eindeutigen Namen neu packen.",
   "findings.archive.duplicate.text": "Zwei Einträge im Archiv ergeben unter Windows dieselbe Datei. Eine würde die andere überschreiben.",
-  "findings.archive.encrypted.advice": "Bitten Sie um das Archiv ohne Kennwort. Der Weg über die Schleuse ist bereits geschützt.",
+  "findings.archive.encrypted.advice": "Bitten Sie um das Archiv ohne Kennwort. Der Weg durch Windfang ist bereits geschützt.",
   "findings.archive.encrypted.text": "Der Inhalt ist verschlüsselt und konnte nicht geprüft werden.",
   "findings.archive.gap.advice": "Lassen Sie das Archiv neu packen. Bleibt die Meldung, fragen Sie, womit es erstellt wurde.",
   "findings.archive.gap.text": "Im Archiv liegen Daten, die in keinem Verzeichnis stehen.",

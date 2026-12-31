@@ -7,7 +7,7 @@
   "findings.archive.damaged.text": "El archivo comprimido está dañado o incompleto.",
   "findings.archive.duplicate.advice": "Pida que se vuelva a comprimir con nombres únicos.",
   "findings.archive.duplicate.text": "Dos entradas del archivo comprimido dan lugar al mismo archivo en Windows. Una sobrescribiría a la otra.",
-  "findings.archive.encrypted.advice": "Pida el archivo sin contraseña. El paso por la esclusa ya está protegido.",
+  "findings.archive.encrypted.advice": "Pida el archivo sin contraseña. El paso por Windfang ya está protegido.",
   "findings.archive.encrypted.text": "El contenido está cifrado y no se ha podido comprobar.",
   "findings.archive.gap.advice": "Pida que se vuelva a comprimir. Si el aviso persiste, pregunte con qué programa se creó.",
   "findings.archive.gap.text": "El archivo comprimido contiene datos que no figuran en ningún índice.",
