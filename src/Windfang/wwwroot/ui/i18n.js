@@ -421,7 +421,7 @@ export const fmt = {
     const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'];
     let v = n; let k = 0;
     while (Math.abs(v) >= 1000 && k < units.length - 1) { v /= 1024; k++; }
-    return new Intl.NumberFormat(intlLocale(current), { style: 'unit', unit: units[k], unitDisplay: 'short', maximumFractionDigits: k ? 1 : 0 }).format(v);
+    return new Intl.NumberFormat(intlLocale(current), { style: 'unit', unit: units[k], unitDisplay: k ? 'short' : 'long', maximumFractionDigits: k ? 1 : 0 }).format(v);
   },
   /** Relativ zu jetzt: „vor 5 Minuten“. */
   relative(v, now = Date.now()) {

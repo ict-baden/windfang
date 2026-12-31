@@ -28,7 +28,7 @@ What is missing or different than you might expect. Windfang stands at a sensiti
 - **ClamAV checks nothing above 2 GB.** Such files are held, unless another required scanner can handle them, and they can never pass without a person. The limits ClamAV keeps quiet about are described in [scanners.md](scanners.md#what-clamav-keeps-quiet-about).
 - **Projects of controllers:** the container is recognised, the contents are not judged. A manipulated project can use weaknesses of the engineering tool that opens it, or simply contain a wrong program.
 - **RAR, CAB and ISO** are recognised but not opened, so they count as not checked. The same goes for everything encrypted and for unknown types. A person can pass them on with a reason if the route allows that.
-- **Scripts** (`.ps1`, `.bat`, `.vbs` and others) are always blocked; no route can allow them.
+- **Scripts** (`.ps1`, `.bat`, `.vbs` and others) cannot be chosen as a type of their own. They are blocked, except on a route that takes everything the check knows *and* allows programs; there they pass with a remark, like programs.
 - **Programs that carry a ZIP file inside**, such as self-extracting installers, and **saved e-mails** (`.eml`, `.mbox`) are always held, even where programs are allowed: nobody looks inside.
 - **7z files** are held if they use a method the check cannot read, for example files that are only stored. Files without the usual entries about their parts, which 7-Zip itself does not write, can be held or blocked by mistake.
 - **Old PowerPoint files** (`.ppt`) are never checked for macros completely, and DDE links in `.xlsb` are not found.

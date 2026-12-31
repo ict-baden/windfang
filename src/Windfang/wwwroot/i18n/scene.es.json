@@ -38,7 +38,7 @@
   "scene.sentence.held.content": "Retenido. No se pudo comprobar todo su contenido; debe decidir una persona.",
   "scene.sentence.held.technical": "Retenido. La comprobación no terminó. El servidor lo intenta de nuevo por sí solo.",
   "scene.sentence.recalled": "Retirado. Ya nadie puede recogerlo.",
-  "scene.sentence.rejected": "Rechazado por la comprobación. No pasa de aquí, para nadie.",
+  "scene.sentence.rejected": "Bloqueado por la comprobación. Nadie puede dejarlo pasar.",
   "scene.sentence.uploading.toOffice": "Se está llevando desde la planta: {percent}. Después empieza la comprobación.",
   "scene.sentence.uploading.toPlant": "Se está llevando desde la oficina: {percent}. Después empieza la comprobación.",
   "scene.sign.archive": "Archivo comprimido mal",

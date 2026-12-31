@@ -50,7 +50,7 @@
   "reports.stat.stopped": "Bloqués ou refusés",
   "reports.stat.threats": "{count, plural, =0 {aucun virus détecté} one {# avec virus détecté} other {# avec virus détecté}}",
   "reports.stat.unacknowledged": "{count, plural, one {# sans prise en compte} other {# sans prise en compte}}",
-  "reports.state.available": "Prêt",
+  "reports.state.available": "Prêt à retirer",
   "reports.state.awaitingApproval": "Attend l’approbation",
   "reports.state.checking": "En contrôle",
   "reports.state.collected": "Retiré",
@@ -65,6 +65,6 @@
   "reports.verdict.allowed": "Rien à signaler",
   "reports.verdict.blocked": "Bloqué",
   "reports.verdict.none": "Pas encore contrôlé",
-  "reports.verdict.notice": "Avec remarque",
-  "reports.verdict.unchecked": "Pas entièrement contrôlé"
+  "reports.verdict.notice": "Remarque",
+  "reports.verdict.unchecked": "Non contrôlable"
 }

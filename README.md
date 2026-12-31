@@ -80,13 +80,13 @@ The demo speaks the language of your system; `--language en`, `de`, `es`, `fr` o
     <td width="50%" align="center" valign="middle">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/send-dark.png">
-        <img alt="Hand in: the page says what is allowed on the chosen route before anything is uploaded. Three files are in the box, below them the purpose." src="docs/assets/screenshots/send-light.png" width="430">
+        <img alt="Hand in: the page says what is allowed on the chosen route before anything is uploaded. Two files are in the box, below them the name of the shipment and what it is needed for." src="docs/assets/screenshots/send-light.png" width="430">
       </picture>
     </td>
     <td width="50%" align="center" valign="middle">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/approval-dark.png">
-        <img alt="Approve: on the left what is waiting, on the right who sent it, what for, what was checked, what was not, and whether the vendor’s checksum matches." src="docs/assets/screenshots/approval-light.png" width="430">
+        <img alt="Approve: on the left what is waiting, on the right who handed it in and what for, what was checked, what was not, and that one file has the vendor’s checksum." src="docs/assets/screenshots/approval-light.png" width="430">
       </picture>
     </td>
   </tr>
@@ -106,7 +106,7 @@ The demo speaks the language of your system; `--language en`, `de`, `es`, `fr` o
     <td align="center" valign="middle">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/shipment-dark.png">
-        <img alt="One shipment: a recipe whose ending does not match its contents was blocked. One sentence says why, another what helps." src="docs/assets/screenshots/shipment-light.png" width="430">
+        <img alt="One shipment: a manual that calls itself a PDF is really a Windows program. The parcel stands in a red cage, both doors are closed, and a sentence says why." src="docs/assets/screenshots/shipment-light.png" width="430">
       </picture>
     </td>
   </tr>
@@ -126,7 +126,7 @@ The demo speaks the language of your system; `--language en`, `de`, `es`, `fr` o
     <td align="center" valign="middle">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/evidence-dark.png">
-        <img alt="Evidence for one month: shipments, findings, exceptions and emergency releases, with room for a signature." src="docs/assets/screenshots/evidence-light.png" width="430">
+        <img alt="Evidence for the last 30 days: shipments, collected, blocked, exceptions and emergency releases at the top, below them every shipment with its check, its decisions and its state." src="docs/assets/screenshots/evidence-light.png" width="430">
       </picture>
     </td>
   </tr>

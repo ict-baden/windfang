@@ -76,7 +76,7 @@
   "shipmentlist.state.expired": "Abgelaufen",
   "shipmentlist.state.held": "Angehalten",
   "shipmentlist.state.recalled": "Zurückgezogen",
-  "shipmentlist.state.rejected": "Von der Prüfung abgelehnt",
+  "shipmentlist.state.rejected": "Gesperrt",
   "shipmentlist.timeline": "Was bisher geschah",
   "shipmentlist.vendor.different": "Weicht von der Prüfsumme des Herstellers ab.",
   "shipmentlist.vendor.same": "Stimmt mit der Prüfsumme des Herstellers überein.",

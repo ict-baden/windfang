@@ -5,8 +5,6 @@ import { fmt, has, t } from '../i18n.js';
 
 const TYPE = 'findings.type.';
 const NUMBERS = new Set(['bytes', 'count', 'limit']);
-/** Gründe, aus denen ein Scanner genau diese Datei nicht prüfen kann. Alles andere heißt: Er war gerade nicht brauchbar. */
-const LASTING = { 'scanner.too-large': 'tooLarge', 'scanner.limit-exceeded': 'limitExceeded', 'scanner.encrypted': 'encrypted', 'scanner.entry-too-large': 'entryTooLarge', 'scanner.archive-unreadable': 'archiveUnreadable', 'scanner.file-damaged': 'fileDamaged' };
 
 /** Werte eines Befunds für seinen Text: Dateitypen sind selbst Texte, Zahlen kommen als Text. */
 function values(finding) {
@@ -32,9 +30,9 @@ export function typeName(file) {
   return has(TYPE + id) ? t(TYPE + id) : file.check?.findings.find(x => x.id === 'type.custom' && !x.path)?.values?.name || t('approval.file.ownType');
 }
 
-/** Warum ein Scanner eine Datei nicht geprüft hat. */
+/** Warum ein Scanner eine Datei nicht geprüft hat; der Server nennt den Textschlüssel (scanners.reason.*). */
 export function scanReason(reason) {
-  return t('approval.scanReason.' + (LASTING[reason] || 'notReady'));
+  return t(has(reason || '') ? reason : 'scanners.reason.unexpected-reply');
 }
 
 /** Vergleich mit der Prüfsumme des Herstellers: 'match', 'mismatch' oder 'none'. */

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-# Verkleinert Bildschirmfotos auf 1600 px Breite und 256 Farben: python3 shrink.py <quelle> <ziel>
+# Verkleinert Bildschirmfotos auf 1600 px Breite und 256 Farben: python3 shrink.py <quelle> <ziel> [ansicht ...]
+# Genannte Ansichten behalten alle Farben: Große Verläufe wie der Nachthimmel bekämen sonst Ringe
 import pathlib
 import sys
 
@@ -27,9 +28,10 @@ def reduce(image):
 
 
 source, target = map(pathlib.Path, sys.argv[1:3])
+full = set(sys.argv[3:])
 target.mkdir(parents=True, exist_ok=True)
 for path in sorted(source.glob('*.png')):
     image = Image.open(path).convert('RGB')
     image = image.resize((1600, round(image.height * 1600 / image.width)), Image.LANCZOS)
-    reduce(image).save(target / path.name, optimize=True)
+    (image if path.stem.rsplit('-', 1)[0] in full else reduce(image)).save(target / path.name, optimize=True)
     print(path.name, image.size, (target / path.name).stat().st_size // 1024, 'KB', flush=True)

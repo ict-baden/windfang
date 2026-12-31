@@ -13,7 +13,7 @@
   "pickup.none": "Gerade liegt nichts bereit",
   "pickup.none.text": "Sobald etwas freigegeben ist, erscheint es hier von selbst.",
   "pickup.one": "Abholen",
-  "pickup.package": "Paket für den Datenträger",
+  "pickup.package": "Paket für den USB-Stick",
   "pickup.package.help": "Das Paket ist signiert. Auf einem Rechner ohne Verbindung zeigt „windfang verify“, ob etwas daran verändert wurde.",
   "pickup.started": "Ihr Browser speichert die Datei jetzt.",
   "pickup.started.many": "Ihr Browser speichert die Dateien jetzt. Fragt er, ob mehrere Dateien in Ordnung sind, sagen Sie ja."

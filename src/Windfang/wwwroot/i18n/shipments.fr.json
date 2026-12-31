@@ -53,7 +53,6 @@
   "shipments.reason.expired": "Le délai pour décider ou retirer est écoulé.",
   "shipments.reason.recalled": "L’envoi a été rappelé.",
   "shipments.reason.restored": "Une sauvegarde a été restaurée. L’envoi est contrôlé à nouveau.",
-  "shipments.reason.scannerMissing": "Aucun analyseur n’est prêt. Le serveur réessaie de lui-même.",
   "shipments.reason.unchecked": "Tout n’a pas pu être contrôlé.",
   "shipments.state": "Cela ne correspond pas à l’état actuel de l’envoi. Rechargez la page.",
   "shipments.tooLarge": "Cette liaison autorise au plus {max, number} Mo par envoi.",

@@ -66,9 +66,9 @@ function actionsOf(s, recall) {
   ];
 }
 
-/** Genaueres zum Halt oder zur Sperre und was jemand dazu geschrieben hat; bei allem anderen sagt der Satz unter dem Bild schon alles. */
+/** Genaueres zum Halt oder zur Sperre, warum etwas Bereitliegendes doch noch wartet, und was jemand dazu geschrieben hat; bei allem anderen sagt der Satz unter dem Bild schon alles. */
 function reasonLine(s) {
-  const text = s.state === 'held' || s.state === 'rejected' ? reasonText(s) : '';
+  const text = ['held', 'rejected'].includes(s.state) || s.stateReason?.key === 'approval.state.noticed' ? reasonText(s) : '';
   const comment = s.stateReason?.comment;
   return text || comment ? h('div', { class: 'shp-reason' }, text ? h('p', {}, text) : null, comment ? h('blockquote', { class: 'quote' }, comment) : null) : null;
 }

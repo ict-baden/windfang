@@ -116,5 +116,5 @@ export function ruleList(route, types) {
     route.ownAllowed ? item('alert', t('routes.rule.own'), null, true) : item('users', t('routes.rule.fourEyes')),
     route.allowUnchecked ? item('alert', t('routes.rule.unchecked'), null, true) : null,
     route.emergencyAllowed ? item('alert', t('routes.rule.emergency'), null, true) : null,
-    item('pickup', t('routes.rule.to.' + from, { days: route.availableDays })));
+    item('pickup', t('routes.rule.to.' + (from === 'office' ? 'plant' : 'office'), { days: route.availableDays })));
 }

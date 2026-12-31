@@ -76,7 +76,7 @@
   "shipmentlist.state.expired": "Caducado",
   "shipmentlist.state.held": "Retenido",
   "shipmentlist.state.recalled": "Retirado",
-  "shipmentlist.state.rejected": "Rechazado al comprobar",
+  "shipmentlist.state.rejected": "Bloqueado",
   "shipmentlist.timeline": "Lo que ha pasado",
   "shipmentlist.vendor.different": "No coincide con la suma del fabricante.",
   "shipmentlist.vendor.same": "Coincide con la suma del fabricante.",

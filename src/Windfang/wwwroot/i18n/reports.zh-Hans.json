@@ -62,9 +62,9 @@
   "reports.state.rejected": "已阻止",
   "reports.truncated": "此页面显示 {total, number} 个传送件中的前 {count, number} 个。CSV 和 XLSX 文件包含全部内容。",
   "reports.unacknowledged": "尚无人确认。",
-  "reports.verdict.allowed": "未见异常",
+  "reports.verdict.allowed": "无异常",
   "reports.verdict.blocked": "已阻止",
   "reports.verdict.none": "尚未检查",
-  "reports.verdict.notice": "有提示",
-  "reports.verdict.unchecked": "未完全检查"
+  "reports.verdict.notice": "提示",
+  "reports.verdict.unchecked": "无法检查"
 }

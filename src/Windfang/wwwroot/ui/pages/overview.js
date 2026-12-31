@@ -59,7 +59,7 @@ export default {
 
     function drawHead(own) {
       replace(head, shown ? [
-        h('div', { class: 'ov-title' }, h('p', { class: 'ov-kicker' }, t(own ? 'overview.latest.own' : 'overview.latest')), h('h2', {}, h('a', { href: '#/sendungen/' + seg(shown.id) }, shown.subject)), h('p', { class: 'muted' }, shown.number + ' · ' + shown.routeName)),
+        h('div', { class: 'ov-title' }, h('p', { class: 'ov-kicker' }, t(!own ? 'overview.latest' : shown.id === recent[0].id ? 'overview.latest.own' : 'overview.own')), h('h2', {}, h('a', { href: '#/sendungen/' + seg(shown.id) }, shown.subject)), h('p', { class: 'muted' }, shown.number + ' · ' + shown.routeName)),
         h('a', { class: 'btn', href: '#/sendungen/' + seg(shown.id) }, h('span', { class: 'btn-label' }, t('overview.open')), icon('arrowRight')),
       ] : h('div', { class: 'ov-title' }, h('h2', {}, t('overview.first')), h('p', { class: 'muted' }, t(canOnRoute('send') ? 'overview.first.send' : 'overview.first.text'))));
     }

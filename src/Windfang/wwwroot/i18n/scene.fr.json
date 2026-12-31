@@ -38,7 +38,7 @@
   "scene.sentence.held.content": "Retenu. Tout n’a pas pu être contrôlé ; une personne doit décider.",
   "scene.sentence.held.technical": "Retenu. Le contrôle n’a pas abouti. Le serveur réessaie de lui-même.",
   "scene.sentence.recalled": "Rappelé. Plus personne ne peut le retirer.",
-  "scene.sentence.rejected": "Rejeté par le contrôle. Il n’ira pas plus loin, pour personne.",
+  "scene.sentence.rejected": "Bloqué par le contrôle. Personne ne peut le laisser passer.",
   "scene.sentence.uploading.toOffice": "Arrive de la production : {percent}. Le contrôle commence juste après.",
   "scene.sentence.uploading.toPlant": "Arrive du bureau : {percent}. Le contrôle commence juste après.",
   "scene.sign.archive": "Archive défectueuse",

@@ -53,11 +53,10 @@
   "shipments.reason.expired": "The time to decide or collect has run out.",
   "shipments.reason.recalled": "The shipment was recalled.",
   "shipments.reason.restored": "A backup was restored. The shipment is checked again.",
-  "shipments.reason.scannerMissing": "No scanner is ready. The server tries again by itself.",
   "shipments.reason.unchecked": "Not everything in it could be checked.",
   "shipments.state": "That does not fit the present state of the shipment. Please load the page again.",
   "shipments.tooLarge": "This route allows at most {max, number} MB per shipment.",
   "shipments.tooManyFiles": "At most {max, number} files fit into a shipment.",
   "shipments.uploadPending": "{count, plural, one {# file has} other {# files have}} not arrived completely yet.",
-  "shipments.vendorMismatch": "“{name}” does not have the checksum of the manufacturer that was entered."
+  "shipments.vendorMismatch": "“{name}” does not have the checksum of the vendor that was entered."
 }

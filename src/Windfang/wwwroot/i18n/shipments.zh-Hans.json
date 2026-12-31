@@ -53,7 +53,6 @@
   "shipments.reason.expired": "决定或领取的期限已过。",
   "shipments.reason.recalled": "传送件已被撤回。",
   "shipments.reason.restored": "已恢复备份。传送件将重新检查。",
-  "shipments.reason.scannerMissing": "没有扫描器就绪。服务器会自动重试。",
   "shipments.reason.unchecked": "其中有内容无法检查。",
   "shipments.state": "此操作与传送件的当前状态不符，请重新加载页面。",
   "shipments.tooLarge": "此通道每个传送件最多允许 {max, number} MB。",
