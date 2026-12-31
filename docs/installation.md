@@ -301,7 +301,7 @@ ReadWritePaths=/srv/windfang-vault
 SupplementaryGroups=windfang-vault
 ```
 
-Do this before the first shipment. To move an existing vault, stop the server and copy all files with their names.
+Do this before the first shipment. To move an existing vault, stop the server and copy all files with their names, also `tresor-kennung`: by this file the server recognizes its vault. If the drive is not connected one day, the server deletes nothing and [says what to do](backup.md#the-vault-is-missing).
 
 ### A disk for unpacking
 

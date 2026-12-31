@@ -102,8 +102,9 @@ A test compares this table with the code. New codes are declared next to the mod
 | WFG-3004 | 409 | `vault.incomplete` | Data are still missing (`args.received` of `args.size` bytes). |
 | WFG-3005 | 500 | `vault.corrupt` | The stored content is damaged or was changed. It is not handed out. |
 | WFG-3006 | 410 | `vault.erased` | The content has been deleted. Checksum, findings and decisions remain. |
-| WFG-3007 | 503 | `vault.folderUnavailable` | The folder of the vault (`vaultFolder`) cannot be reached or written to. |
+| WFG-3007 | 503 | `vault.folderUnavailable` | The folder of the vault (`vaultFolder`) cannot be reached or written to, or it is not the one that belongs to the database. Nothing is deleted, see [backup.md](backup.md#the-vault-is-missing). |
 | WFG-3008 | 413 | `vault.tooMuch` | More data arrived than was announced (`args.size` bytes). |
+| WFG-3009 | 409 | `vault.folderReady` | The right vault is there, so there is nothing to give up. |
 | WFG-4001 | 409 | `shipments.frozen` | The shipment has been submitted; its contents are fixed. A change is a new shipment. |
 | WFG-4002 | 409 | `shipments.state` | The action does not fit the state of the shipment (`args.state`). |
 | WFG-4003 | 409 | `shipments.empty` | A shipment needs at least one file. |

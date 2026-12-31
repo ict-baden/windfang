@@ -13,39 +13,20 @@ internal static class VaultEvents
     public const string Corrupt = "vault.corrupt";
 }
 
-/// <summary>
-/// Legt beim Start den Ordner an. Gibt es ihn nicht mehr, obwohl schon Inhalte darin liegen müssten, ist wahrscheinlich ein Laufwerk nicht eingehängt: Dann entsteht kein leerer neuer, sondern
-/// ein Hinweis, und Hochladen und Abholen warten.
-/// </summary>
-internal sealed class VaultFolderStep(Db db, VaultFiles files, ILogger<VaultFolderStep> log) : IStartupStep
+/// <summary>Stellt beim Start fest, ob der Tresor der richtige ist (<see cref="VaultFolder.PrepareAsync"/>).</summary>
+internal sealed class VaultFolderStep(VaultFolder folder) : IStartupStep
 {
-    public async Task RunAsync(CancellationToken ct)
-    {
-        if (files.IsAvailable) return;
-        if (await db.ReadAsync(r => r.ScalarAsync<long>("SELECT COUNT(*) FROM vault_blobs b LEFT JOIN vault_uploads u ON u.blob_id = b.id WHERE b.state = 'sealed' OR u.received > 0"), ct) > 0)
-        {
-            log.LogError("Der Ordner des Tresors fehlt: {Folder}. Bis er wieder da ist, lässt sich nichts hochladen, prüfen oder abholen.", files.Folder);
-            return;
-        }
-        try
-        {
-            files.Create();
-        }
-        catch (Exception ex) when (VaultFiles.IsStorage(ex))
-        {
-            throw new ConfigurationException($"Der Ordner des Tresors lässt sich nicht anlegen (vaultFolder): {files.Folder}. {ex.Message}");
-        }
-    }
+    public Task RunAsync(CancellationToken ct) => folder.PrepareAsync(ct);
 }
 
 /// <summary>
 /// Entfernt Dateien, deren Schlüssel schon vernichtet ist, und lange Unbekanntes; schließt liegengebliebene Uploads. Danach vergisst auch die Datenbank die vernichteten Schlüssel.
 /// </summary>
-internal sealed class VaultCleanupTask(Db db, Dialect dialect, VaultService vault, VaultFiles files, VaultLimits limits, Clock clock, ILogger<VaultCleanupTask> log) : IScheduledTask
+internal sealed class VaultCleanupTask(Db db, Dialect dialect, VaultService vault, VaultFolder folder, VaultFiles files, VaultLimits limits, Clock clock, ILogger<VaultCleanupTask> log) : IScheduledTask
 {
     private const int Batch = 500;
 
-    /// <summary>Wert des Servers: wann zuletzt eine Sicherung zurückgespielt wurde.</summary>
+    /// <summary>Wert des Servers: wann zuletzt eine Sicherung zurückgespielt oder ein Tresor aufgegeben wurde.</summary>
     public const string RestoredAt = "vault.restoredAt";
 
     public string Name => "vault.cleanup";
@@ -56,7 +37,9 @@ internal sealed class VaultCleanupTask(Db db, Dialect dialect, VaultService vaul
     {
         vault.CloseIdle();
         if (!await dialect.ForgetAsync(ct)) log.LogInformation("Die WAL-Datei der Datenbank ließ sich gerade nicht leeren; der nächste Lauf holt es nach.");
-        if (!files.IsAvailable) return;
+        // Ohne den richtigen Tresor ist nichts hier unbekannt oder verloren.
+        if (!await folder.CheckAsync(ct)) return;
+        await folder.SettleLateAsync(ct);
         // Nach dem Zurückspielen kennt die Datenbank neuere Dateien nicht. Sie bleiben liegen, solange jemand den vorigen Stand noch zurückholen könnte.
         var keepUnknown = clock.Now - limits.KeepUnknown;
         if (Times.TryParse(await db.ReadAsync(r => ServerValues.GetAsync(r, RestoredAt), ct), out var restored) && restored > keepUnknown && restored <= clock.Ahead) keepUnknown = DateTimeOffset.MinValue;
@@ -86,40 +69,29 @@ internal sealed class VaultCleanupTask(Db db, Dialect dialect, VaultService vaul
 
 /// <summary>
 /// Nach dem Zurückspielen einer Sicherung stehen Schlüssel von Inhalten wieder in der Datenbank, deren Dateien inzwischen gelöscht sind. Sie gelten wieder als gelöscht. Vernichtet wird nur, was
-/// wirklich fehlt: Lässt sich eine Datei nur nicht lesen, etwa weil der Hauptschlüssel noch der falsche ist, bleibt ihr Schlüssel.
+/// im richtigen Tresor wirklich fehlt. Ist er gerade nicht da, holt es der Server nach, sobald er zurück ist.
 /// </summary>
-internal sealed class VaultRestoreCleanup(VaultFiles files, Clock clock, ILogger<VaultRestoreCleanup> log) : IRestoreCleanup
+internal sealed class VaultRestoreCleanup(VaultFolder folder, Clock clock) : IRestoreCleanup
 {
     public async Task RunAsync(DbTx tx, CancellationToken ct)
     {
         await ServerValues.SetAsync(tx, VaultCleanupTask.RestoredAt, Times.Format(clock.Now), clock);
-        if (!files.IsAvailable)
-        {
-            var expected = await tx.ScalarAsync<long>("SELECT COUNT(*) FROM vault_blobs WHERE state = 'sealed'");
-            if (expected > 0) log.LogError("Der Ordner des Tresors fehlt: {Folder}. Welche Inhalte noch da sind, lässt sich deshalb nicht feststellen.", files.Folder);
-            return;
-        }
-        var present = files.All().Select(f => f.Id).ToHashSet(StringComparer.Ordinal);
-        var now = clock.UnixMs;
-        foreach (var id in (await tx.QueryAsync<string>("SELECT id FROM vault_blobs WHERE state = 'sealed'")).Where(id => !present.Contains(id)))
-        {
-            await tx.ExecuteAsync("UPDATE vault_blobs SET wrapped_key = NULL, state = 'erased', erased_at = @now WHERE id = @id", new { now, id });
-        }
-        // Angefangenes beginnt von vorn, wenn seine Datei fehlt. Ist sie weiter als die Datenbank, setzt das nächste Stück an der richtigen Stelle auf.
-        foreach (var id in (await tx.QueryAsync<string>("SELECT blob_id FROM vault_uploads WHERE received > 0")).Where(id => !present.Contains(id)))
-        {
-            await tx.ExecuteAsync("UPDATE vault_uploads SET received = 0 WHERE blob_id = @id", new { id });
-        }
+        await folder.SettleRestoredAsync(tx);
     }
 }
 
-/// <summary>Hinweise für Verwalter: Ordner fehlt, Platz reicht nicht, Hauptschlüssel passt nicht.</summary>
-internal sealed class VaultNotices(Db db, VaultService vault, VaultFiles files, ISecretProtector secrets) : INoticeSource
+/// <summary>Hinweise für Verwalter: Ordner fehlt oder ist der falsche, Platz reicht nicht, Hauptschlüssel passt nicht.</summary>
+internal sealed class VaultNotices(Db db, VaultService vault, VaultFolder folder, VaultFiles files, ISecretProtector secrets) : INoticeSource
 {
     public async Task<IReadOnlyList<Notice>> GetAsync(NoticeContext context, CancellationToken ct)
     {
         if (!context.Access.Has(Permissions.OperationsSystem)) return [];
-        if (!files.IsAvailable) return [new Notice("vault.folder", NoticeSeverity.Critical, "vault.notice.folderMissing") { Args = new Dictionary<string, object?> { ["folder"] = files.Folder } }];
+        // Die Konsole kennt Einstellungen nicht, die nur der Dienst bekommt; sie sieht deshalb auch dort nach, wo der Server den Tresor zuletzt hatte.
+        var state = await db.ReadAsync(r => folder.StateAsync(r, everywhere: context.Access.Actor.Id is null), ct);
+        if (state.State != VaultFolderState.Ready)
+        {
+            return [new Notice("vault.folder", NoticeSeverity.Critical, "vault.notice.folder" + state.State) { Args = new Dictionary<string, object?> { ["folder"] = state.Folder }, Link = "#/verwaltung/system" }];
+        }
         var notices = new List<Notice>();
         if (await vault.IsFullAsync(ct)) notices.Add(new Notice("vault.full", NoticeSeverity.Critical, "vault.notice.full") { Args = new Dictionary<string, object?> { ["megabytes"] = (files.FreeBytes() ?? 0) >> 20 } });
         // Der älteste und der neueste Schlüssel genügen; alle zu lesen, wäre bei jedem Laden der Hinweise zu viel.

@@ -43,6 +43,8 @@
   "shipments.mail.line.route": "Liaison : {value}",
   "shipments.mail.line.sender": "De : {value}",
   "shipments.mail.line.unchecked": "N’a pas pu être contrôlé : {value}{more, plural, =0 {} other { et # de plus}}",
+  "shipments.mail.lost.body": "Les fichiers de votre envoi {number} ont été perdus sur le serveur. S’ils sont encore nécessaires, merci de les déposer à nouveau.\n\n{details}",
+  "shipments.mail.lost.subject": "{number} a été perdu : {subject}",
   "shipments.mail.recalled.body": "Votre envoi {number} a été rappelé. Il ne peut plus être retiré.\n\n{details}",
   "shipments.mail.recalled.subject": "{number} a été rappelé : {subject}",
   "shipments.mail.rejected.body": "Le contrôle a trouvé dans votre envoi {number} quelque chose qui n’est pas autorisé à passer. L’envoi indique ce que c’est et ce que vous pouvez faire.\n\n{details}",

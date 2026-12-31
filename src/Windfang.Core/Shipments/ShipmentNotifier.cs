@@ -70,6 +70,9 @@ internal sealed class ShipmentNotifier(IMailQueue mails, IEventLog log, ISetting
                 await SendAsync(letters, "lateFinding", route.From, letters.Sender);
                 await ToDecidersAsync(letters, "lateFinding", RouteRight.Approve);
                 break;
+            case ShipmentState.Expired when after.StateReason?.Key == ShipmentReasons.ContentMissing:
+                await SendAsync(letters, "lost", route.From, letters.Sender);
+                break;
             case ShipmentState.Rejected or ShipmentState.Declined or ShipmentState.Recalled or ShipmentState.Expired:
                 await SendAsync(letters, EnumText.Of(after.State), route.From, letters.Sender);
                 break;

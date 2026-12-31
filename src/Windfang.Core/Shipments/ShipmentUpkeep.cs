@@ -89,7 +89,7 @@ internal sealed class ShipmentCleanupTask(Db db, ShipmentFlow flow, ShipmentServ
 /// Nach dem Zurückspielen einer Sicherung gilt keine Prüfung und keine Freigabe des alten Standes mehr: Offenes ist angehalten und wird neu geprüft (<see cref="RestoredShipmentsStep"/>);
 /// fehlt sein Inhalt, ist es zu Ende. Läuft nach dem Aufräumen des Tresors, der vorher feststellt, was noch da ist. Mails gehen keine hinaus: Die Beteiligten haben längst andere bekommen.
 /// </summary>
-internal sealed class ShipmentRestoreCleanup(ShipmentFlow flow, IVault vault, IStamps stamps, Clock clock) : IRestoreCleanup
+internal sealed class ShipmentRestoreCleanup(ShipmentFlow flow, IVault vault, IStamps stamps, Clock clock) : IRestoreCleanup, IVaultLoss
 {
     public async Task RunAsync(DbTx tx, CancellationToken ct)
     {
@@ -103,12 +103,34 @@ internal sealed class ShipmentRestoreCleanup(ShipmentFlow flow, IVault vault, IS
             else await tx.ExecuteAsync("UPDATE shipments SET state_reason = @reason, version = version + 1 WHERE id = @id", new { reason = WindfangJson.Write(reason), id });
             if (missing.Count > 0) await flow.MoveAsync(tx, id, ShipmentState.Held, ShipmentState.Expired, server, reason with { Hold = null }, quiet: true);
         }
-        // Aus Entwürfen verschwindet, was nicht mehr da ist; der Absender lädt es neu hoch.
+        await ClearDraftsAsync(tx);
+        await SkipNumbersAsync(tx);
+    }
+
+    /// <summary>Der Tresor ist aufgegeben: Offene Sendungen, denen Inhalt fehlt, sind zu Ende. Die übrigen bleiben, wie sie sind.</summary>
+    public async Task ContentLostAsync(DbTx tx, bool tell, CancellationToken ct)
+    {
+        var server = Actor.System();
+        var reason = new ShipmentReason(ShipmentReasons.ContentMissing);
+        foreach (var id in await tx.QueryAsync<string>("SELECT id FROM shipments WHERE state IN ('checking', 'awaitingApproval', 'available', 'held') ORDER BY number"))
+        {
+            if ((await MissingAsync(tx, id)).Count == 0) continue;
+            await ShipmentStore.LockAsync(tx, id);
+            if (await ShipmentStore.FindAsync(tx, id) is not { } shipment) continue;
+            var state = shipment.State;
+            if (state == ShipmentState.Checking) state = (await flow.MoveAsync(tx, id, state, ShipmentState.Held, server, reason with { Hold = HoldKind.Technical }, quiet: true)).State;
+            if (ShipmentTransitions.Allows(state, ShipmentState.Expired)) await flow.MoveAsync(tx, id, state, ShipmentState.Expired, server, reason, quiet: !tell);
+        }
+        await ClearDraftsAsync(tx);
+    }
+
+    /// <summary>Aus Entwürfen verschwindet, was nicht mehr da ist; der Absender lädt es neu hoch.</summary>
+    private async Task ClearDraftsAsync(DbTx tx)
+    {
         foreach (var id in await tx.QueryAsync<string>("SELECT id FROM shipments WHERE state = 'draft'"))
         {
             foreach (var file in await MissingAsync(tx, id)) await tx.ExecuteAsync("DELETE FROM shipment_files WHERE id = @file", new { file });
         }
-        await SkipNumbersAsync(tx);
     }
 
     private async Task<IReadOnlyList<string>> MissingAsync(DbTx tx, string shipmentId)

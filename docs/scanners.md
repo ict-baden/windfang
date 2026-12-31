@@ -290,7 +290,7 @@ The test files are created in memory while they are sent. Scanners on the comman
 | `scanner.limit-test-missed` | does not read large files to the end. ClamAV: `MaxFileSize`, `MaxScanSize`. Or enter a smaller largest file in Windfang. |
 | `scanner.limits-silent` | ClamAV: `AlertExceedsMax yes` is missing |
 | `scanner.work-folder` | working folder missing, full or not writable |
-| `scanner.source-failed`, `scanner.failed` | not the scanner: see the log of Windfang |
+| `scanner.source-failed`, `scanner.failed` | not the scanner: see the log of Windfang. If the drive of the vault is not connected, a notice says so, see [backup.md](backup.md#the-vault-is-missing). |
 
 **The scanner cannot check this file.** Trying again does not help; a person decides, if the route allows it.
 

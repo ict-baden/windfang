@@ -43,6 +43,8 @@
   "shipments.mail.line.route": "通道：{value}",
   "shipments.mail.line.sender": "投递人：{value}",
   "shipments.mail.line.unchecked": "无法检查：{value}{more, plural, =0 {} other { 等另外 # 个}}",
+  "shipments.mail.lost.body": "您的传送件 {number} 的文件已在服务器上丢失。如果仍需要这些文件，请重新投递。\n\n{details}",
+  "shipments.mail.lost.subject": "{number} 已丢失：{subject}",
   "shipments.mail.recalled.body": "您的传送件 {number} 已被撤回，不能再领取。\n\n{details}",
   "shipments.mail.recalled.subject": "{number} 已被撤回：{subject}",
   "shipments.mail.rejected.body": "检查在您的传送件 {number} 中发现了不允许通过的内容。打开传送件即可查看具体情况和处理办法。\n\n{details}",

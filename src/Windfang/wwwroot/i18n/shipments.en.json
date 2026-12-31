@@ -43,6 +43,8 @@
   "shipments.mail.line.route": "Route: {value}",
   "shipments.mail.line.sender": "From: {value}",
   "shipments.mail.line.unchecked": "Could not be checked: {value}{more, plural, =0 {} other { and # more}}",
+  "shipments.mail.lost.body": "The files of your shipment {number} have been lost on the server. If they are still needed, please hand them in again.\n\n{details}",
+  "shipments.mail.lost.subject": "{number} has been lost: {subject}",
   "shipments.mail.recalled.body": "Your shipment {number} was recalled. It can no longer be collected.\n\n{details}",
   "shipments.mail.recalled.subject": "{number} was recalled: {subject}",
   "shipments.mail.rejected.body": "The check has found something in your shipment {number} that is not let through. Open the shipment to see what it is and what you can do.\n\n{details}",
