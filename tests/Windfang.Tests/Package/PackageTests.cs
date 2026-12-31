@@ -150,7 +150,10 @@ public sealed class PackageTests
         Assert.Equal(answer.Headers["X-Windfang-Pickup"], await gate.Server.Db.ReadAsync(r => r.ScalarAsync<string>("SELECT p.id FROM pickups p WHERE p.form = 'package' AND (SELECT COUNT(*) FROM pickup_files f WHERE f.pickup_id = p.id AND f.complete = 1) = 2")));
 
         // Der Schlüssel übersteht einen Neustart, sonst wäre jeder Vergleich des Fingerabdrucks wertlos. In der Datenbank steht er nur verschlüsselt.
-        Assert.DoesNotContain("MII", await gate.Server.Db.ReadAsync(r => r.ScalarAsync<string>("SELECT secret FROM package_identity")) ?? "MII");
+        var stored = (await gate.Server.Db.ReadAsync(r => r.ScalarAsync<string>("SELECT secret FROM package_identity")))!;
+        var plain = gate.Server.Get<ISecretProtector>().Unprotect("package.identity", stored);
+        Assert.StartsWith("MII", plain);
+        Assert.DoesNotContain(plain[..40], stored, StringComparison.Ordinal);
         Assert.Equal((string)identity["fingerprint"]!, (await gate.Server.Get<PackageService>().IdentityAsync()).Fingerprint);
     }
 
