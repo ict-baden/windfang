@@ -180,6 +180,23 @@ public sealed class VaultTests
         Assert.DoesNotContain("vault.notice.full", await NoticesAsync(admin));
     }
 
+    /// <summary>„Vernichtet“ heißt: Der verpackte Schlüssel steht nach dem Aufräumen in keiner Datei mehr, auch nicht im freien Platz der Datenbank.</summary>
+    [Fact]
+    public async Task A_destroyed_key_is_not_left_in_the_database_file()
+    {
+        await using var server = await WindfangFixture.StartAsync(DatabaseKind.Sqlite);
+        var blob = await StoreAsync(server, [1, 2, 3]);
+        var key = (await server.Db.ReadAsync(r => r.ScalarAsync<string>("SELECT wrapped_key FROM vault_blobs WHERE id = @Id", new { blob.Id })))!;
+        await server.StopAsync();
+        Assert.True(InAnyFile());
+        await server.RestartAsync();
+        await server.Db.WriteAsync(tx => server.Get<IVault>().EraseAsync(tx, blob.Id));
+        await server.StopAsync(); // räumt die WAL-Datei auf
+        Assert.False(InAnyFile());
+
+        bool InAnyFile() => Directory.EnumerateFiles(server.Options.DataFolder, "*", SearchOption.AllDirectories).Any(f => File.ReadAllBytes(f).AsSpan().IndexOf(Encoding.UTF8.GetBytes(key)) >= 0);
+    }
+
     [DbTheory]
     public async Task Erasing_destroys_the_key_first_and_the_file_after(DatabaseKind kind)
     {

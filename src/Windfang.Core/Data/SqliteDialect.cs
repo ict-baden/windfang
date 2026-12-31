@@ -41,7 +41,7 @@ public sealed class SqliteDialect : Dialect
     protected override string IntegerList(string parameter) => InList(parameter); // JSON-Zahlen kommen schon als Ganzzahlen
 
     /// <inheritdoc/>
-    protected override string Fold(string expression) => $"setz_fold({expression})";
+    protected override string Fold(string expression) => $"windfang_fold({expression})";
 
     internal override async Task<DbConnection> OpenReadAsync(CancellationToken ct)
     {
@@ -239,11 +239,12 @@ public sealed class SqliteDialect : Dialect
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            // synchronous=FULL: Was bestätigt ist, muss einen Stromausfall überstehen: Vergebene Revisionsnummern merkt sich Windows.
-            command.CommandText = "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 10000; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000;"
+            // synchronous=FULL: Was bestätigt ist, übersteht einen Stromausfall. Sonst fehlten womöglich Entscheidungen und Abholungen, die schon jemand gesehen hat.
+            // secure_delete: Ein vernichteter Dateischlüssel soll nicht in freien Seiten stehen bleiben, auch nicht verpackt.
+            command.CommandText = "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON; PRAGMA busy_timeout = 10000; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000;"
                 + (readOnly ? " PRAGMA query_only = 1;" : "");
             command.ExecuteNonQuery();
-            connection.CreateFunction("setz_fold", (string? text) => text is null ? null : NameKey.Fold(text), isDeterministic: true);
+            connection.CreateFunction("windfang_fold", (string? text) => text is null ? null : NameKey.Fold(text), isDeterministic: true);
             return connection;
         }
         catch
