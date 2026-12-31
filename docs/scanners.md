@@ -142,29 +142,9 @@ Another virus scanner on the same server can remove the temporary files of ClamA
 
 ### What ClamAV keeps quiet about
 
-Even with `AlertExceedsMax yes`, ClamAV 1.4.7 answered `OK` in our tests, although it had not looked at everything, for ZIP files
+Even with `AlertExceedsMax yes`, ClamAV 1.4.7 answered `OK` in our tests to some files although it had not looked at everything in them, for example to ZIP files with an entry larger than `MaxFileSize` when unpacked. In other archives it does report this.
 
-- with an entry that is larger than `MaxFileSize` when unpacked. In TAR, GZ, BZ2, XZ and 7z it does report this.
-- with an entry packed with PPMd, Zstandard, XZ or some kinds of LZMA
-- whose end is cut off
-- that use the long form of the format (ZIP64), however small they are. Programs write it when they do not know the size beforehand, for example 7-Zip when it packs from a pipe.
-
-To find out more, we packed the harmless EICAR test file in 364 ways. To 164 of them ClamAV said `OK`:
-
-| Packed as | ClamAV 1.4.7 about the file |
-|---|---|
-| ZIP: stored, Deflate, Deflate64, BZip2, sizes behind the data, comments, extra fields, any names, 10,000 entries, five levels | finds it |
-| ZIP with ZIP64 sizes in front of the data, a ZIP64 position or a ZIP64 end | **`OK`** |
-| ZIP with LZMA, PPMd, Zstandard, XZ | `OK` (LZMA from 7-Zip: finds it) |
-| TAR: old, POSIX, PAX, GNU, long names | finds it |
-| TAR with a binary length, or with the length only in the PAX attributes | **`OK`** |
-| GZ, also with a name, comment, extra field or checksum of its header | finds it |
-| GZ with a wrong checksum of its header | **`OK`** |
-| 7z with LZMA, LZMA2, PPMd, stored, also with the filters BCJ and ARM | finds it |
-| 7z with BZip2 or Deflate, or with the filters BCJ2, ARM64, ARM Thumb, PowerPC, SPARC, IA-64, RISC-V, Delta | **`OK`** |
-| Word, old Word, objects in them, attachments in PDF files with the usual filters | finds it |
-| the same written as ZIP64, PDF attachments with a predictor | **`OK`** |
-| data behind a picture or a program; Base64 in XML and SVG; text in UTF-16 | **`OK`** |
+To find out more, we packed the harmless EICAR test file in 364 ways: in archives of all kinds, documents, and archives inside each other. In 200 of them ClamAV finds it, in 164 it said `OK`. Most of those are rare, but everyday programs write some of them too. Other scanners have gaps of their own: hardly any unpacks everything, and not all of them say so.
 
 **Windfang therefore gives the scanner what is inside as well.** Its own file check unpacks archives and documents anyway. Every scanner gets the whole file and, in addition, each unpacked part on its own, at every level. How something was packed then no longer matters: in the same 364 ways, nothing got through. Ordinary archives are not held more often than before.
 
