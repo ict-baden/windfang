@@ -44,10 +44,11 @@ const VIEWS = {
     // Der angefangene Entwurf der Demo lenkt hier ab; gelöscht wird er nicht
     await p.evaluate(() => document.querySelector('.send-drafts')?.remove());
     await p.locator('.send-where .choice').filter({ hasText: demo['demo.route.recipes'] }).click();
-    await p.locator('.send-what input[type=file]').setInputFiles([sample('recipes-w3.csv', 52_000), sample('parameters-w3.json', 6200)]);
+    await p.locator('.send-what input[type=file]').setInputFiles([sample(demo['demo.file.recipes'].replace('{week}', '3') + '.csv', 52_000), sample(demo['demo.file.parameters'].replace('{week}', '3') + '.json', 6200)]);
     await p.locator('.send-file').nth(1).waitFor();
     await p.locator('.send-why [name=subject]').fill(demo['demo.recipes'].replace('{week}', '3'));
     await p.locator('.send-why [name=purpose]').fill(demo['demo.recipes.purpose'].replace('{week}', '3'));
+    await p.evaluate(() => scrollTo(0, 0));
     if (await p.locator('.send-hint').count()) throw new Error('Das Bild von „Abgeben“ zeigt eine Warnung.');
   }],
   shipment: ['sender', async p => p.go('sendungen/' + await p.shipment('rejected'))],
@@ -75,6 +76,7 @@ try {
       // der Zeiger steht sonst auf einer Zeile und hebt sie hervor
       await page.mouse.move(1355, 895);
       await page.evaluate(() => { const e = /** @type {HTMLElement} */ (document.activeElement); if (e !== document.body) e.blur(); });
+      if (name === 'send') await page.evaluate(() => { for (const e of document.querySelectorAll('*')) if (e.scrollTop) e.scrollTop = 0; });
       await page.waitForTimeout(400);
       await page.screenshot({ path: join(folder, `${name}-${scheme}.png`), animations: 'disabled' });
       console.log(name, scheme);

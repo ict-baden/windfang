@@ -140,14 +140,14 @@ internal abstract class PlantStory
             await Task.CompletedTask;
             Approve(id, at.AddHours(1)); // und dann vergisst es jeder
         });
-        Send(Ago(38, 13), Firmware, T("locked.old"), T("locked.old.purpose"), [("palletizer-project.zip", DemoFiles.LockedZip(Ago(38, 12), "palletizer/project.bin", 180_000, Seed()), false)], async (id, at) =>
+        Send(Ago(38, 13), Firmware, T("locked.old"), T("locked.old.purpose"), [(Local("palletizer-project.zip"), DemoFiles.LockedZip(Ago(38, 12), "palletizer/project.bin", 180_000, Seed()), false)], async (id, at) =>
         {
             await Task.CompletedTask;
             At(at.AddHours(2), async () => await DecideAsync(_context, DecisionKind.Exception, await As(DemoAccounts.Inspector, Side.Plant), id, T("locked.old.reason"), _ct));
             Approve(id, at.AddHours(3), T("locked.old.approval"));
             Collect(id, at.AddHours(6), Side.Plant);
         });
-        Send(Ago(27, 15), Firmware, T("threat"), T("threat.purpose"), [("scale-tool-readme.txt", DemoFiles.Marked(T("threat.text")), false)], Nothing);
+        Send(Ago(27, 15), Firmware, T("threat"), T("threat.purpose"), [(Local("scale-tool-readme.txt"), DemoFiles.Marked(T("threat.text")), false)], Nothing);
         Send(Ago(17, 1).AddMinutes(20), Firmware, T("emergency"), T("emergency.purpose"), Update("cooler-l2", "2.4.1", "cooler"), async (id, at) =>
         {
             await Task.CompletedTask;
@@ -172,7 +172,7 @@ internal abstract class PlantStory
 
     private void Today()
     {
-        Send(_now.AddHours(-26), Firmware, T("locked"), T("locked.purpose"), [("drive-m4-parameters.zip", DemoFiles.LockedZip(_now.AddHours(-27), "m4/parameters.bin", 64_000, Seed()), false)], Nothing);
+        Send(_now.AddHours(-26), Firmware, T("locked"), T("locked.purpose"), [(Local("drive-m4-parameters.zip"), DemoFiles.LockedZip(_now.AddHours(-27), "m4/parameters.bin", 64_000, Seed()), false)], Nothing);
         Send(_now.AddHours(-20), Recipes, T("cleaning"), T("cleaning.purpose"), [("cip-4.xml", DemoFiles.Program(Seed()), false)], async (id, at) =>
         {
             await Task.CompletedTask;
@@ -183,7 +183,7 @@ internal abstract class PlantStory
             await Task.CompletedTask;
             Approve(id, at.AddMinutes(50));
         });
-        Send(_now.AddHours(-3), Measurements, T("torque"), T("torque.purpose"), [Series("torque", _now.AddHours(-12))], Nothing);
+        Send(_now.AddHours(-3), Measurements, T("torque"), T("torque.purpose"), [Series(Local("torque"), _now.AddHours(-12))], Nothing);
         At(_now.AddMinutes(-90), DraftAsync);
         Send(_now.AddMinutes(-70), Recipes, T("sample"), T("sample.purpose"), [(T("file.recipes", ("week", Week(0))) + ".csv", DemoFiles.RecipeWithFormulas(Words("columns.recipe"), Words("products"), Words("ingredients"), Seed()), false)], Nothing);
         Send(_now.AddMinutes(-22), Recipes, T("orange"), T("orange.purpose"), [Recipe(Week(7)), Parameters(Week(7))], Nothing);
@@ -285,6 +285,13 @@ internal abstract class PlantStory
 
     private int Seed() => _seed++;
 
+    /// <summary>Name einer Beispieldatei in der Sprache der Demo; die Endung bleibt.</summary>
+    private string Local(string name)
+    {
+        var dot = name.LastIndexOf('.');
+        return dot < 0 ? T("name." + name) : T("name." + name[..dot]) + name[dot..];
+    }
+
     private string T(string key, params (string Name, string Value)[] args) => _context.Texts.Get(key, args);
 
     private string[] Words(string key) => T(key).Split('|');
@@ -301,8 +308,8 @@ internal abstract class PlantStory
     /// <summary>Firmware mit der Prüfsumme des Herstellers und seinen Hinweisen dazu.</summary>
     private (string, byte[], bool)[] Update(string file, string version, string key) =>
     [
-        ($"{file}-{version}.hex", DemoFiles.Firmware(24 + Seed() % 40, Seed()), true),
-        ($"{file}-{version}-{T("file.notes")}.pdf", DemoFiles.Pdf(PdfText("fw." + key, ("version", version)), [PdfText("fw." + key + ".purpose"), "", PdfText("doc.note")]), false),
+        ($"{Local(file)}-{version}.hex", DemoFiles.Firmware(24 + Seed() % 40, Seed()), true),
+        ($"{Local(file)}-{version}-{T("file.notes")}.pdf", DemoFiles.Pdf(PdfText("fw." + key, ("version", version)), [PdfText("fw." + key + ".purpose"), "", PdfText("doc.note")]), false),
     ];
 
     /// <summary>Text für ein PDF; die eingebaute Schrift kann kein Chinesisch, dann steht er auf Englisch da.</summary>
