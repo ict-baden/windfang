@@ -164,11 +164,11 @@ public sealed class ShipmentTests
         var folder = Path.Combine(fixture.Options.DataFolder, "tresor");
         var (waiting, ready, collected, draft) = (await server.SendAsync(), await server.ReleaseAsync(), await server.ReleaseAsync(), await server.DraftAsync(("entwurf.csv", [1])));
         await server.CollectAsync(server.Collector, collected.Id, 1);
-        Assert.Equal(4, Directory.GetFiles(folder).Length);
+        Assert.Equal(4, Directory.GetFiles(folder, "*.tresor").Length);
         async Task<string> StatesAsync()
         {
             await fixture.RunAsync("shipments.cleanup");
-            return string.Join(' ', await server.Db.ReadAsync(r => r.QueryAsync<string>("SELECT state FROM shipments ORDER BY number"))) + " " + Directory.GetFiles(folder).Length;
+            return string.Join(' ', await server.Db.ReadAsync(r => r.QueryAsync<string>("SELECT state FROM shipments ORDER BY number"))) + " " + Directory.GetFiles(folder, "*.tresor").Length;
         }
         fixture.Time.Advance(TimeSpan.FromDays(2));
         Assert.Equal("awaitingApproval available collected draft 4", await StatesAsync());
@@ -392,7 +392,40 @@ public sealed class ShipmentTests
         // Die Datei der Sendung, die dieser Stand nicht kennt, bleibt vorerst liegen: Vielleicht wird er wieder zurückgenommen.
         await fixture.RunAsync("vault.cleanup");
         var known = await server.Db.ReadAsync(r => r.QueryAsync<string>("SELECT id FROM vault_blobs"));
-        Assert.Single(Directory.GetFiles(Path.Combine(fixture.Options.DataFolder, "tresor")), f => !known.Contains(Path.GetFileNameWithoutExtension(f)));
+        Assert.Single(Directory.GetFiles(Path.Combine(fixture.Options.DataFolder, "tresor"), "*.tresor"), f => !known.Contains(Path.GetFileNameWithoutExtension(f)));
+        Assert.True((await fixture.Get<AuditChain>().VerifyAsync()).Ok);
+    }
+
+    [DbTheory]
+    public async Task Only_an_administrator_gives_up_a_lost_vault(DatabaseKind kind)
+    {
+        await using var server = await ShipmentServer.StartAsync(kind);
+        var fixture = server.Fixture;
+        var (waiting, ready, collected) = (await server.SendAsync(), await server.ReleaseAsync(), await server.ReleaseAsync());
+        await server.CollectAsync(server.Collector, collected.Id, 1);
+        var draft = await server.DraftAsync(("weg.csv", [2]));
+        await fixture.ChangeAsync<MailSettings>(m => m with { Host = "127.0.0.1", Port = 1, Security = MailSecurity.None, SenderAddress = "windfang@example.com" });
+        var admin = await fixture.SignInAsync();
+        await admin.PostAsync("/vault/give-up", new { }).Fails(VaultErrors.FolderReady);
+
+        var folder = Path.Combine(fixture.Options.DataFolder, "tresor");
+        Directory.Move(folder, folder + "-weg");
+        Assert.Equal(("missing", 4L, 4L), (await admin.GetAsync("/vault/folder").Ok()) is var info ? ((string)info["state"]!, (long)info["contents"]!, (long)info["missing"]!) : default);
+        await (await fixture.SignInWithAsync(Permissions.OperationsSystem)).PostAsync("/vault/give-up", new { }).Fails(CommonErrors.Forbidden);
+        Assert.Equal(ShipmentState.Available, (await server.GetAsync(ready.Id)).State);
+
+        await admin.PostAsync("/vault/give-up", new { }).Ok();
+        foreach (var id in new[] { waiting.Id, ready.Id }) Assert.Equal((ShipmentState.Expired, ShipmentReasons.ContentMissing), await server.GetAsync(id) is var ended ? (ended.State, ended.StateReason!.Key) : default);
+        Assert.Equal(ShipmentState.Collected, (await server.GetAsync(collected.Id)).State);
+        Assert.Empty((await server.Shipments.DetailAsync(server.Sender, draft.Id)).Files);
+        Assert.Equal((0L, 1L, 2L), await server.Db.ReadAsync(async r => (await r.ScalarAsync<long>("SELECT COUNT(wrapped_key) FROM vault_blobs"),
+            await r.ScalarAsync<long>("SELECT COUNT(*) FROM audit_log WHERE action = 'vault.givenUp'"), await r.ScalarAsync<long>("SELECT COUNT(*) FROM mails WHERE subject_key = 'shipments.mail.lost.subject'"))));
+        Assert.Equal(ShipmentState.AwaitingApproval, (await server.GetAsync((await server.SendAsync()).Id)).State); // es geht weiter
+
+        // Taucht das alte Laufwerk wieder auf, ist es ein fremdes.
+        Directory.Move(folder, folder + "-neu");
+        Directory.Move(folder + "-weg", folder);
+        Assert.Equal(VaultFolderState.Foreign, (await fixture.Get<VaultFolder>().InfoAsync(fixture.System)).State);
         Assert.True((await fixture.Get<AuditChain>().VerifyAsync()).Ok);
     }
 

@@ -42,7 +42,7 @@ public sealed class VaultTests
         Assert.Equal((long)content.Length, (await vault.SpaceAsync()).StoredBytes);
 
         var folder = new DirectoryInfo(Path.Combine(server.Options.DataFolder, "tresor"));
-        var file = folder.GetFiles().Single();
+        var file = folder.GetFiles("*.tresor").Single();
         Assert.DoesNotContain("Rezeptur", Encoding.Latin1.GetString(File.ReadAllBytes(file.FullName)));
         if (!OperatingSystem.IsWindows())
         {
@@ -97,7 +97,7 @@ public sealed class VaultTests
         var content = RandomNumberGenerator.GetBytes(500_000);
         var blob = await BeginAsync(server, content.Length);
         await server.Get<IVault>().AppendAsync(blob.Id, 0, content.AsMemory(0, 300_000), Sha(content.AsSpan(0, 300_000)));
-        var path = Directory.GetFiles(Path.Combine(server.Options.DataFolder, "tresor")).Single();
+        var path = Directory.GetFiles(Path.Combine(server.Options.DataFolder, "tresor"), "*.tresor").Single();
         await server.StopAsync();
         // So sieht es aus, wenn der Server mitten im nächsten Stück ausfiel: mehr auf der Platte als vermerkt, der letzte Block halb.
         await using (var file = File.OpenWrite(path))
@@ -144,7 +144,7 @@ public sealed class VaultTests
         var blob = await BeginAsync(server, content.Length);
         await server.Get<IVault>().AppendAsync(blob.Id, 0, content, Sha(content));
         await server.StopAsync();
-        var path = Directory.GetFiles(Path.Combine(server.Options.DataFolder, "tresor")).Single();
+        var path = Directory.GetFiles(Path.Combine(server.Options.DataFolder, "tresor"), "*.tresor").Single();
         Flip(path, 70_000);
         await server.RestartAsync();
         var vault = server.Get<IVault>();
@@ -254,9 +254,9 @@ public sealed class VaultTests
             await vault.EraseAsync(tx, blob.Id);
             throw new InvalidOperationException("doch nicht");
         }));
-        Assert.Single(Directory.GetFiles(folder)); // zurückgerollt: nichts ist weg
+        Assert.Single(Directory.GetFiles(folder, "*.tresor")); // zurückgerollt: nichts ist weg
         await server.Db.WriteAsync(tx => vault.EraseAsync(tx, blob.Id));
-        Assert.Empty(Directory.GetFiles(folder));
+        Assert.Empty(Directory.GetFiles(folder, "*.tresor"));
         Assert.Equal((0L, 3L), await server.Db.ReadAsync(async r => (await r.ScalarAsync<long>("SELECT COUNT(wrapped_key) FROM vault_blobs"), await r.ScalarAsync<long>("SELECT size FROM vault_blobs"))));
         Assert.Equal((BlobState.Erased, blob.Sha256), await server.Db.ReadAsync(r => vault.GetAsync(r, blob.Id)) is { } erased ? (erased.State, erased.Sha256) : default);
         await vault.OpenForInspectionAsync(blob.Id).Throws(VaultErrors.Erased);
@@ -268,7 +268,7 @@ public sealed class VaultTests
         var upload = await BeginAsync(server, 10);
         await vault.AppendAsync(upload.Id, 0, new byte[4], Sha(new byte[4]));
         await server.Db.WriteAsync(tx => vault.EraseAsync(tx, upload.Id));
-        Assert.Empty(Directory.GetFiles(folder));
+        Assert.Empty(Directory.GetFiles(folder, "*.tresor"));
         Assert.Equal(0, (await vault.SpaceAsync()).AnnouncedBytes);
         await vault.AppendAsync(upload.Id, 4, new byte[6], Sha(new byte[6])).Throws(VaultErrors.Erased);
     }
@@ -286,7 +286,7 @@ public sealed class VaultTests
         File.WriteAllText(unknown, "x");
         File.WriteAllText(Path.Combine(folder, "liesmich.txt"), "x");
         await server.RunAsync("vault.cleanup");
-        Assert.Equal(3, Directory.GetFiles(folder).Length);
+        Assert.Equal(2, Directory.GetFiles(folder, "*.tresor").Length);
         Assert.True(File.Exists(unknown)); // könnte zu einem Stand gehören, den jemand gleich zurückholt
         File.SetLastWriteTimeUtc(unknown, DateTime.UtcNow.AddDays(-31));
         await server.RunAsync("vault.cleanup");
@@ -317,7 +317,7 @@ public sealed class VaultTests
         await using var server = await WindfangFixture.StartAsync();
         var vault = server.Get<IVault>();
         var blob = await StoreAsync(server, RandomNumberGenerator.GetBytes(200_000));
-        var path = Directory.GetFiles(Path.Combine(server.Options.DataFolder, "tresor")).Single();
+        var path = Directory.GetFiles(Path.Combine(server.Options.DataFolder, "tresor"), "*.tresor").Single();
         Flip(path, 100_000);
         for (var i = 0; i < 2; i++)
         {
@@ -345,6 +345,79 @@ public sealed class VaultTests
         await server.RunAsync("vault.cleanup");
         Assert.Contains("vault.notice.folderMissing", await NoticesAsync(await server.SignInAsync()));
         Directory.Move(folder + "-weg", folder); // das Laufwerk ist wieder da, ohne Neustart
+        Assert.Equal([1], await ReadAsync(await server.Get<IVault>().OpenForInspectionAsync(blob.Id)));
+        await BeginAsync(server, 1);
+    }
+
+    /// <summary>Der Fall, der alles kosten könnte: Nach dem Zurückspielen startet der Server, und statt des Laufwerks ist da nur der leere Einhängepunkt.</summary>
+    [DbTheory]
+    public async Task An_empty_mount_point_after_a_restore_costs_nothing(DatabaseKind kind)
+    {
+        await using var server = await WindfangFixture.StartAsync(kind);
+        var (kept, gone, upload) = (await StoreAsync(server, [1]), await StoreAsync(server, [2]), await BeginAsync(server, 10));
+        await server.Get<IVault>().AppendAsync(upload.Id, 0, new byte[4], Sha(new byte[4]));
+        var folder = Path.Combine(server.Options.DataFolder, "tresor");
+        await server.Db.WriteAsync(tx => ServerValues.SetAsync(tx, RestoreMarker.Name, WindfangJson.Write(new RestoreMarker("r", server.Time.GetUtcNow())), server.Get<Clock>()));
+        await server.StopAsync();
+        Directory.Move(folder, folder + "-weg");
+        File.Delete(Path.Combine(folder + "-weg", gone.Id + ".tresor")); // nach der Sicherung gelöscht
+        Directory.CreateDirectory(folder);
+        await server.RestartAsync();
+
+        await BeginAsync(server, 1).Throws(VaultErrors.FolderUnavailable);
+        await server.Get<IVault>().AppendAsync(upload.Id, 4, new byte[6], Sha(new byte[6])).Throws(VaultErrors.FolderUnavailable);
+        await server.Get<IVault>().OpenForInspectionAsync(kept.Id).Throws(VaultErrors.FolderUnavailable);
+        await server.RunAsync("vault.cleanup");
+        Assert.Empty(Directory.GetFileSystemEntries(folder));
+        Assert.Equal((3L, 4L), await KeysAsync());
+        var admin = await server.SignInAsync();
+        Assert.Contains("vault.notice.folderUnmarked", await NoticesAsync(admin));
+        Assert.Equal(new VaultFolderInfo(VaultFolderState.Unmarked, folder, 2, 2), await server.Get<VaultFolder>().InfoAsync(server.System));
+
+        // Das Laufwerk ist wieder da, ohne Neustart. Jetzt lässt sich feststellen, was wirklich fehlt.
+        Directory.Delete(folder);
+        Directory.Move(folder + "-weg", folder);
+        await server.RunAsync("vault.cleanup");
+        Assert.Equal([1], await ReadAsync(await server.Get<IVault>().OpenForInspectionAsync(kept.Id)));
+        await server.Get<IVault>().OpenForInspectionAsync(gone.Id).Throws(VaultErrors.Erased);
+        Assert.Equal((2L, 4L), await KeysAsync());
+        Assert.DoesNotContain("vault.notice.folder", await NoticesAsync(admin));
+
+        Task<(long, long)> KeysAsync() => server.Db.ReadAsync(async r => (await r.ScalarAsync<long>("SELECT COUNT(wrapped_key) FROM vault_blobs"), await r.ScalarAsync<long>("SELECT received FROM vault_uploads")));
+    }
+
+    [Fact]
+    public async Task The_cleanup_touches_nothing_in_the_vault_of_another_database()
+    {
+        await using var server = await WindfangFixture.StartAsync();
+        await StoreAsync(server, [1]);
+        var folder = Path.Combine(server.Options.DataFolder, "tresor");
+        Directory.Move(folder, folder + "-weg"); // im laufenden Betrieb
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, VaultFiles.MarkName), VaultFiles.NewId());
+        var other = Path.Combine(folder, VaultFiles.NewId() + ".tresor");
+        File.WriteAllText(other, "x");
+        File.SetLastWriteTimeUtc(other, DateTime.UtcNow.AddDays(-31));
+        await server.RunAsync("vault.cleanup");
+        Assert.True(File.Exists(other));
+        await BeginAsync(server, 1).Throws(VaultErrors.FolderUnavailable);
+        Assert.Contains("vault.notice.folderForeign", await NoticesAsync(await server.SignInAsync()));
+    }
+
+    [Fact]
+    public async Task A_folder_is_marked_by_itself_only_while_nothing_can_be_lost()
+    {
+        await using var server = await WindfangFixture.StartAsync();
+        var folder = Path.Combine(server.Options.DataFolder, "tresor");
+        await server.StopAsync();
+        Directory.Move(folder, folder + "-alt"); // noch leer: Der Tresor zieht um
+        await server.RestartAsync();
+        var blob = await StoreAsync(server, [1]);
+        // Eine Datenbank, die noch keine Kennung kennt, übernimmt den Ordner, wenn ihre Dateien darin liegen
+        await server.Db.WriteAsync(tx => tx.ExecuteAsync("DELETE FROM server_values WHERE name = @name", new { name = VaultFolder.IdName }));
+        await server.StopAsync();
+        File.Delete(Path.Combine(folder, VaultFiles.MarkName));
+        await server.RestartAsync();
         Assert.Equal([1], await ReadAsync(await server.Get<IVault>().OpenForInspectionAsync(blob.Id)));
         await BeginAsync(server, 1);
     }

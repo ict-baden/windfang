@@ -18,6 +18,7 @@ public sealed class VaultModule : IModule
         services.AddSingleton<PromisedSpace>();
         services.TryAddSingleton<InspectionVolume>();
         services.AddSingleton<VaultFiles>();
+        services.AddSingleton<VaultFolder>();
         services.AddSingleton<VaultService>();
         services.AddSingleton<IVault>(sp => sp.GetRequiredService<VaultService>());
         services.AddStartupStep<VaultFolderStep>();

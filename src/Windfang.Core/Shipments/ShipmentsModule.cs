@@ -23,6 +23,7 @@ public sealed class ShipmentsModule : IModule
         services.AddSingleton<IPickups>(sp => sp.GetRequiredService<PickupService>());
         services.AddScheduledTask<ShipmentCleanupTask>();
         services.AddRestoreCleanup<ShipmentRestoreCleanup>();
+        services.AddSingleton<Vault.IVaultLoss, ShipmentRestoreCleanup>();
         services.AddStartupStep<RestoredShipmentsStep>();
         services.AddMetricSource<ShipmentMetrics>();
         services.AddEventTopic(ShipmentTopics.Shipments);

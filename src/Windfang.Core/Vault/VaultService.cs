@@ -18,7 +18,7 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
     private const string Uploading = "uploading";
     private const string Sealed = "sealed";
     private const string ErasedState = "erased";
-    private const string Select = "SELECT b.id, b.wrapped_key, b.size, b.sha256, b.state, COALESCE(u.received, 0) AS received, COALESCE(u.touched_at, 0) AS touched_at FROM vault_blobs b LEFT JOIN vault_uploads u ON u.blob_id = b.id WHERE b.id = @blobId";
+    private const string Select = "SELECT b.id, b.wrapped_key, b.size, b.sha256, b.state, COALESCE(u.received, 0) AS received, COALESCE(u.touched_at, 0) AS touched_at, (SELECT value FROM server_values WHERE name = '" + VaultFolder.IdName + "') AS vault_id FROM vault_blobs b LEFT JOIN vault_uploads u ON u.blob_id = b.id WHERE b.id = @blobId";
 
     private readonly Dictionary<string, Upload> _uploads = new(StringComparer.Ordinal);
     private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
@@ -28,7 +28,7 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
         ArgumentOutOfRangeException.ThrowIfNegative(size);
         // Zwei Ankündigungen zugleich sähen sonst jede für sich genug Platz.
         await stamps.BumpAsync(tx, "vault.space");
-        if (!files.IsAvailable) throw VaultErrors.FolderUnavailable.Error();
+        if (files.StateOf(await ServerValues.GetAsync(tx, VaultFolder.IdName)) != VaultFolderState.Ready) throw VaultErrors.FolderUnavailable.Error();
         await RequireSpaceAsync(tx, owner.ToColumn(), size);
         var id = VaultFiles.NewId();
         var now = clock.UnixMs;
@@ -91,7 +91,7 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
             {
                 upload.Close();
                 log.LogError("Der Tresor kann nicht schreiben: {Message}", ex.Message);
-                throw files.Translate(ex);
+                throw files.Translate(ex, row.VaultId);
             }
             // Ab hier liegt das Stück auf der Platte. Der Vermerk gehört dazu, auch wenn der Absender gerade aufgelegt hat.
             var received = offset + chunk.Length;
@@ -130,7 +130,7 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
         catch (Exception ex) when (VaultFiles.IsStorage(ex))
         {
             log.LogError("Der Tresor kann nicht schreiben: {Message}", ex.Message);
-            throw files.Translate(ex);
+            throw files.Translate(ex, row.VaultId);
         }
         finally
         {
@@ -152,7 +152,7 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
         if (!ticket.IsValid(clock.Now) || ticket.Files.FirstOrDefault(f => f.FileId == fileId) is not { } file) throw ApprovalErrors.NotReleased.With(("reason", "ticket"));
         var row = await RequireAsync(file.BlobId, ct);
         // Freigegeben ist genau dieser Inhalt; steht im Tresor ein anderer, geht nichts hinaus.
-        if (row.State == Sealed && (row.Sha256 != file.Sha256 || row.Size != file.Size)) throw await BrokenAsync(row.Id, new SealBrokenException("Der Schein gehört zu einem anderen Inhalt."));
+        if (row.State == Sealed && (row.Sha256 != file.Sha256 || row.Size != file.Size)) throw await BrokenAsync(row, new SealBrokenException("Der Schein gehört zu einem anderen Inhalt."));
         return await OpenAsync(row, ct);
     }
 
@@ -243,7 +243,8 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
     {
         if (upload.Writer?.Length == row.Received) return upload.Writer;
         upload.Close();
-        if (!files.IsAvailable) throw new DirectoryNotFoundException("Der Ordner des Tresors fehlt.");
+        // Auf einem leeren Einhängepunkt entstünde sonst eine Datei, die mit dem Laufwerk wieder verschwindet.
+        if (files.StateOf(row.VaultId) != VaultFolderState.Ready) throw new DirectoryNotFoundException("Der Ordner des Tresors fehlt.");
         var path = files.PathOf(row.Id);
         if (row.Received > 0 && !File.Exists(path)) throw new SealBrokenException("Die Datei fehlt.");
         return upload.Writer = WithKey(row, key => File.Exists(path) ? SealedWriter.Resume(path, key, row.Id, row.Received) : SealedWriter.Create(path, key, row.Id));
@@ -272,6 +273,11 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
     /// <summary>Was vermerkt war, ist nicht mehr ganz da. Der Upload geht weiter vorn weiter; der Absender erfährt es wie jede andere falsche Stelle.</summary>
     private async Task RestartAsync(Upload upload, Row row, long received, SealBrokenException cause)
     {
+        if (files.StateOf(row.VaultId) != VaultFolderState.Ready)
+        {
+            upload.Close();
+            throw VaultErrors.FolderUnavailable.Error(); // das Laufwerk ging gerade eben verloren, nicht der Upload
+        }
         log.LogWarning("Ein angefangener Upload ist auf der Platte beschädigt und geht bei {Position} statt bei {Received} weiter: {Message}", received, row.Received, cause.Message);
         upload.Close();
         if (received == 0) files.Delete(row.Id);
@@ -286,7 +292,7 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
         try
         {
             var reader = WithKey(row, key => SealedReader.Open(files.PathOf(row.Id), key, row.Id));
-            if (reader.Length == row.Size) return new Content(this, row.Id, reader);
+            if (reader.Length == row.Size) return new Content(this, row, reader);
             reader.Dispose();
             throw new SealBrokenException("Die Länge stimmt nicht.");
         }
@@ -294,14 +300,15 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
         {
             // Zwischen Nachsehen und Öffnen gelöscht: Das ist kein Schaden.
             if ((await RequireAsync(row.Id, ct)).State == ErasedState) throw VaultErrors.Erased.Error();
-            throw await BrokenAsync(row.Id, ex);
+            throw await BrokenAsync(row, ex);
         }
     }
 
     /// <summary>Meldet einen Schaden einmal je Inhalt und Start; mehr hilft niemandem.</summary>
-    private async Task<ApiException> BrokenAsync(string blobId, Exception cause)
+    private async Task<ApiException> BrokenAsync(Row row, Exception cause)
     {
-        var error = files.Translate(cause);
+        var blobId = row.Id;
+        var error = files.Translate(cause, row.VaultId);
         log.LogError("Ein Inhalt des Tresors ist nicht lesbar: {Message}", cause.Message);
         bool first;
         lock (_reported) first = _reported.Add(blobId);
@@ -388,7 +395,7 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
     }
 
     /// <summary>Lesbarer Inhalt. Ein Schaden mitten im Lesen wird zum Fehler des Moduls, nie zu falschen Bytes.</summary>
-    private sealed class Content(VaultService vault, string blobId, SealedReader reader) : IVaultContent
+    private sealed class Content(VaultService vault, Row row, SealedReader reader) : IVaultContent
     {
         public long Length => reader.Length;
 
@@ -400,7 +407,7 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
             }
             catch (Exception ex) when (VaultFiles.IsStorage(ex))
             {
-                throw await vault.BrokenAsync(blobId, ex);
+                throw await vault.BrokenAsync(row, ex);
             }
         }
 
@@ -433,6 +440,9 @@ internal sealed class VaultService(Db db, VaultFiles files, VaultLimits limits, 
         public string State { get; set; } = "";
         public long Received { get; set; }
         public long TouchedAt { get; set; }
+
+        /// <summary>Kennung des Tresors, die im Ordner stehen muss.</summary>
+        public string? VaultId { get; set; }
 
         public VaultBlob ToBlob()
         {

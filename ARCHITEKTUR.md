@@ -188,7 +188,7 @@ Aus `checking` geht es immer erst nach `awaitingApproval`; ob daraus sofort `ava
 - **`rejected` lässt niemand durch**, auch kein Administrator. Bei Fehlalarm wird die Ausnahme beim Scanner eingetragen oder die Regel der Strecke geändert, danach „Erneut prüfen“.
 - **Neue Signaturen:** Bereitliegendes wird im Hintergrund erneut geprüft. Wer früher abholt, löst die Prüfung aus und sieht das. Findet sich in schon Abgeholtem etwas, solange der Inhalt noch da ist, gehen Meldungen an Absender, Freigeber und Abholer. Hat ein API-Zugang abgeholt, bekommen sie alle mit dem Abholrecht an der Strecke, und diese sehen die Sendung dann auch.
 - **Fristen (Vorgaben):** entscheiden 30 Tage ab dem Abschicken, bereit 14 Tage (an der Strecke), Inhalt nach Abholung 30 Tage, verworfener Inhalt 7 Tage, unberührter Entwurf 7 Tage (Einstellung `shipments.retention`). Beim Löschen verschwindet zuerst der Schlüssel, dann die Datei; stündlich wird die WAL-Datei von SQLite geleert, damit auch dort kein vernichteter Schlüssel stehen bleibt; Prüfsumme, Befund und Entscheidungen bleiben.
-- **Nach dem Zurückspielen einer Sicherung** gehen offene Sendungen auf `held` und werden neu geprüft; fehlen einzelne Dateien, enden sie als `expired`; fehlt der ganze Tresor, bleiben sie technisch angehalten. Neue Nummern beginnen beim nächsten vollen Tausend, damit keine schon gedruckte ein zweites Mal vorkommt.
+- **Nach dem Zurückspielen einer Sicherung** gehen offene Sendungen auf `held` und werden neu geprüft; fehlen einzelne Dateien, enden sie als `expired`; fehlt der richtige Tresor, bleiben sie technisch angehalten, und der Abgleich folgt, sobald er wieder da ist. Neue Nummern beginnen beim nächsten vollen Tausend, damit keine schon gedruckte ein zweites Mal vorkommt.
 
 ### Tresor
 
@@ -196,6 +196,8 @@ Aus `checking` geht es immer erst nach `awaitingApproval`; ob daraus sofort `ava
 - Stücke von 16 MB (höchstens 64 MB) mit Position (`offset`) und eigener SHA-256 (Kopf `X-Content-SHA256`). Fortgesetzt wird nach dem letzten fest gespeicherten Stück; fiel der Server mitten im Neuschreiben eines angefangenen Blocks aus, an der Blockgrenze davor, auch nach Neuladen der Seite, wenn dieselbe Datei wieder gewählt wird.
 - **Platz für ankommende Stücke:** je Seite 128 MB (oder das Doppelte von `maxRequestMegabytes`), je Konto oder API-Zugang höchstens die Hälfte. Ein Stück hat 10 Minuten und muss nach 30 Sekunden im Takt dafür sein, sonst macht es mit 408 Platz und kommt noch einmal.
 - Eigener Ordner `tresor/`, nur für das Dienstkonto. Unter 1 GB freiem Platz beginnt kein Upload.
+- **Ordner und Datenbank tragen dieselbe Kennung** (Datei `tresor-kennung`, Serverwert `vault.id`). Fehlt sie oder ist sie fremd, etwa am leeren Einhängepunkt, gilt nichts als verloren: Weder Zurückspielen noch stündliches Aufräumen löschen Dateien oder vernichten Schlüssel, Hochladen, Prüfen und Abholen warten (`WFG-3007`). Protokoll, Hinweis und `windfang status` sagen, was zu tun ist. Geprüft wird bei jedem Vorgang, also auch, wenn ein Laufwerk im Betrieb verschwindet; kommt es zurück, geht es ohne Neustart weiter. Von selbst markiert der Server einen Ordner nur beim Start und nur, solange kein Inhalt darin liegen müsste.
+- **Aufgeben** kann einen verlorenen Tresor nur ein Administrator (*Verwaltung › Server*, `POST /vault/give-up`), mit Eintrag im Systemverlauf. Der eingestellte Ordner bekommt eine neue Kennung; was darin fehlt, verliert seinen Schlüssel, offene Sendungen enden als `expired`, ihre Absender bekommen eine Mail (`IVaultLoss`).
 
 ## 5. Drei Zugänge
 
@@ -270,7 +272,8 @@ Den genauen Vertrag enthalten `Contracts.cs` und `Schema.cs` im Ordner des Modul
 | `GET /pickup` | Empfängerseite | `collect` |
 | `GET /shipments/{id}/files/{n}/download` (mit `Range`, ETag = SHA-256) · `/package` | Empfängerseite | `collect` |
 | `POST /pickups/{id}/confirm` | Empfängerseite | `collect` |
-| `GET /vault` (Platz) | Verwaltung | allgemeines Recht `operations.system` |
+| `GET /vault` (Platz), `/vault/folder` (ist es der richtige Ordner?) | Verwaltung | allgemeines Recht `operations.system` |
+| `POST /vault/give-up` | Verwaltung | Administrator |
 | `/routes`, `/routes/{id}/roles`, `/file-types`, `/file-types/suggest`, `/scanners`, `/scanners/{id}/test`, `/reports`, `/audit`, Fundament | Verwaltung | allgemeine Rechte |
 
 Fehlt eine Sichtberechtigung, heißt es 404. Heruntergeladen wird immer als `application/octet-stream` mit `Content-Disposition: attachment`.

@@ -74,6 +74,13 @@ public sealed class CommandLineTests
         var data = server.Options.DataFolder;
         string[] addresses = ["--office-urls", "http://127.0.0.1:0", "--plant-urls", "http://127.0.0.1:0"]; // wie der Testserver; sonst warnt der Befehl vor dem fehlenden Zertifikat
         Assert.Contains("in Ordnung", (await RunAsync(0, null, ["status", "--data", data, .. addresses])).Output);
+        // Das Laufwerk des Tresors fehlt: Der leere Ordner ist nicht der Tresor.
+        var vault = Path.Combine(data, "tresor");
+        Directory.Move(vault, vault + "-weg");
+        Directory.CreateDirectory(vault);
+        Assert.Contains("tresor-kennung", (await RunAsync(4, null, ["status", "--data", data, .. addresses])).Output);
+        Directory.Delete(vault);
+        Directory.Move(vault + "-weg", vault);
         await server.StopAsync();
         var status = JsonNode.Parse((await RunAsync(4, null, ["status", "--json", "--data", data, .. addresses])).Output)!;
         Assert.Equal(("critical", false), ((string)status["state"]!, (bool)status["server"]!["running"]!));

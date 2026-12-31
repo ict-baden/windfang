@@ -40,11 +40,25 @@ After a restore
 - shipments that were handed in after the backup are not in it. Their files have to be handed in again;
 - what was collected after the backup is ready once more. `windfang fetch` notices that it already has the files;
 - if files of a shipment are missing in the vault, the shipment expires and has to be handed in again. Its checksums, findings, decisions and the audit log are in the database and come back;
-- if the whole folder of the vault is missing, Windfang cannot know what is lost. Then nothing expires: the shipments stay held for a technical reason. Bring the folder back, and they are checked again; if it is lost for good, recall them and hand them in again. An empty folder counts as lost, so connect the drive of the vault before you start the server;
+- if the vault itself is missing, Windfang cannot know what is lost. Then nothing expires and nothing is deleted: the shipments stay held for a technical reason, see [the vault is missing](#the-vault-is-missing);
 - files in the vault that the restored database does not know stay for 30 days, in case you restore a newer backup after all. Then they are removed;
 - new shipments get numbers from the next full thousand on, so no number that is already printed on a slip appears twice.
 
 **What has been deleted stays in older backups.** When the contents of a shipment are deleted, their key is destroyed in the database. A backup made before still contains that key, encrypted with the master key. This only matters to somebody who also has the master key and a copy of the vault from that time.
+
+### The vault is missing
+
+The vault contains a small file, `tresor-kennung`, with an identifier that is also in the database. If the file is missing or holds another identifier, the folder is not the vault of this server. Most often a drive is not connected, and only its empty mount point is there. Then
+
+- the server deletes nothing and destroys no key, neither after a restore nor in its hourly cleanup;
+- nothing can be handed in, checked or collected. Shipments that are being checked are held for a technical reason and tried again by themselves. The time limits of shipments go on;
+- the log, a notice in the administration and `windfang status` (exit code 4) say so.
+
+**Connect the drive again,** or correct `vaultFolder`. No restart is needed for the drive. After a restore, the server then finds out within an hour which files are really missing, and ends their shipments.
+
+**If the vault is lost for good,** for example because you restore onto a new server: sign in as administrator, open *Administration › Server* and choose *Give up the vault*. The page shows how many files are not in the configured folder. Their keys are destroyed, their open shipments expire, and the senders get a mail. This cannot be undone, even if the old drive turns up again. Files that are in the folder stay usable, so if you still have a copy of the vault, put it there first. The step is in the audit log.
+
+When you move the vault, take `tresor-kennung` along. As long as the vault should be empty anyway, the server marks a new folder by itself when it starts.
 
 ## PostgreSQL
 
