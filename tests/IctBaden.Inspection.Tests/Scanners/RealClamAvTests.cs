@@ -10,8 +10,12 @@ namespace IctBaden.Inspection.Tests.Scanners;
 /// <c>WINDFANG_TEST_CLAMD_STOCK</c> (Grundeinstellung), der Befehlszeilenweg mit <c>WINDFANG_TEST_CLAMSCAN</c> (Pfad von <c>clamscan</c>) und
 /// <c>WINDFANG_TEST_WORK</c> (Arbeitsordner), siehe docs/scanners.md.
 /// </summary>
+[Collection(InTurn)]
 public sealed class RealClamAvTests(ITestOutputHelper output)
 {
+    /// <summary>Klassen, die dasselbe <c>clamd</c> benutzen, laufen nacheinander: Jede beginnt mit einer Grenzprobe von 2 GB, und zwei zugleich brauchen mehr Speicher, als es hat.</summary>
+    internal const string InTurn = "echtes ClamAV";
+
     private static ICheckedScanner Create(string variable, long maxBytes = ScannerSettings.DefaultMaxBytes) => new ScannerFactory(new()).Create(new()
     {
         Id = "clamav", Kind = ScannerKind.ClamAv, Address = Environment.GetEnvironmentVariable(variable)!, MaxBytes = maxBytes, MaxAge = TimeSpan.FromDays(365), ConnectTimeout = TimeSpan.FromMinutes(1),

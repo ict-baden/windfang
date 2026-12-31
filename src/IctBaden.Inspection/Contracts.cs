@@ -103,7 +103,42 @@ public sealed record CustomFileType(string Id, string Name, IReadOnlyList<string
 public interface IFileInspector
 {
     /// <summary>Prüft Name und Inhalt.</summary>
-    Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, CancellationToken ct);
+    /// <param name="fileName">Name der Datei.</param>
+    /// <param name="content">Inhalt.</param>
+    /// <param name="policy">Regeln.</param>
+    /// <param name="unpacked">
+    /// Bekommt nebenbei alles Ausgepackte, für die Virenscanner (<see cref="Scanners.UnpackedScans"/>). <c>null</c>: Sie sehen nur die Verpackung, und ob sie die öffnen können, weiß niemand.
+    /// </param>
+    /// <param name="ct">Abbruch.</param>
+    Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, IUnpackedReceiver? unpacked, CancellationToken ct);
+}
+
+/// <summary>Kurzformen.</summary>
+public static class FileInspectorExtensions
+{
+    /// <summary>Prüft nur mit den eigenen Regeln. Über Dateien von außen darf so niemand entscheiden: Kein Virenscanner bekommt das Ausgepackte.</summary>
+    public static Task<InspectionReport> InspectAsync(this IFileInspector inspector, string fileName, IInspectionSource content, InspectionPolicy policy, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(inspector);
+        return inspector.InspectAsync(fileName, content, policy, null, ct);
+    }
+}
+
+/// <summary>
+/// Nimmt an, was die Prüfung auspackt. ClamAV antwortet zu mancher Verpackung „OK“, ohne hineinzusehen; was die Prüfung herausholt, sieht es so unabhängig davon.
+/// </summary>
+public interface IUnpackedReceiver
+{
+    /// <summary>
+    /// Kleine Dateien gesammelt statt einzeln: als ungepacktes ZIP, gebaut wie die Grenzprobe. Für Empfänger, bei denen jeder Aufruf Sekunden kostet, gleich wie wenig darin steht.
+    /// </summary>
+    bool Together { get; }
+
+    /// <summary>
+    /// Ein Stück: eine ausgepackte Datei oder ein ZIP mit mehreren (<see cref="Together"/>). Nur bis zur Rückkehr lesbar, dafür von mehreren Threads; die Prüfung wartet so lange, und ihre Zeitgrenze
+    /// steht still.
+    /// </summary>
+    Task ReceiveAsync(IInspectionSource content, CancellationToken ct);
 }
 
 /// <summary>Antwort auf eine Bitte um Platz.</summary>
@@ -164,7 +199,7 @@ public sealed record ScanResult(ScanOutcome Outcome, string? Threat, string? Rea
 /// <param name="SignatureStamp">Stand der Signaturen, nur zum Vergleichen.</param>
 public sealed record ScannerStatus(bool Ready, string? Reason, string? EngineVersion, DateTimeOffset? SignaturesAt, string? SignatureStamp);
 
-/// <summary>Ein Virenscanner. Er bekommt immer die ganze Datei.</summary>
+/// <summary>Ein Virenscanner. Er bekommt immer die ganze Datei, dazu alles Ausgepackte (<see cref="IUnpackedReceiver"/>).</summary>
 public interface IScanner
 {
     /// <summary>Kennung.</summary>
@@ -175,6 +210,9 @@ public interface IScanner
 
     /// <summary>Größte Datei, die er vollständig prüft; <c>null</c> ohne Grenze.</summary>
     long? MaxBytes { get; }
+
+    /// <summary>Startet für jede Datei ein Programm, das erst seine Signaturen lädt. Kleines bekommt er deshalb gesammelt.</summary>
+    bool StartsProgram => false;
 
     /// <summary>Fragt den Zustand ab. Wirft nur bei Abbruch.</summary>
     Task<ScannerStatus> StatusAsync(CancellationToken ct);

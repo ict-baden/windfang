@@ -41,6 +41,8 @@ internal abstract class ScannerEngine(ScannerSettings settings) : IScanner
 
     public long? MaxBytes => Settings.MaxBytes;
 
+    public virtual bool StartsProgram => false;
+
     /// <summary>Der Weg müsste das Alter der Signaturen kennen; fehlt es, ist der Scanner nicht bereit.</summary>
     public virtual bool ReportsSignatureAge => true;
 

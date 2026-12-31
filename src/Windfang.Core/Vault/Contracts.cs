@@ -67,8 +67,28 @@ public interface IVault
     /// <summary>Vernichtet den Schlüssel in dieser Transaktion; die Datei verschwindet danach. Auch für Uploads, die niemand beendet.</summary>
     Task EraseAsync(DbTx tx, string blobId);
 
+    /// <summary>Der richtige Ordner ist da. Sonst lässt sich nichts ablegen und nichts lesen, und das sagt nichts über die Inhalte.</summary>
+    Task<bool> IsReadyAsync(DbSession session);
+
     /// <summary>Platz.</summary>
     Task<VaultSpace> SpaceAsync(CancellationToken ct = default);
+}
+
+/// <summary>Der Ordner des Tresors und was von seinen Inhalten da ist.</summary>
+/// <param name="State">Ob es der richtige ist.</param>
+/// <param name="Folder">Ort.</param>
+/// <param name="Contents">So viele Inhalte müssten darin liegen.</param>
+/// <param name="Missing">So viele davon sind dort gerade nicht zu finden.</param>
+public sealed record VaultFolderInfo(VaultFolderState State, string Folder, long Contents, long Missing);
+
+/// <summary>Räumt in einem Modul auf, wenn Inhalte des Tresors endgültig verloren sind; sie stehen dann schon auf <see cref="BlobState.Erased"/>.</summary>
+public interface IVaultLoss
+{
+    /// <summary>Läuft in der Transaktion, in der die Inhalte aufgegeben werden.</summary>
+    /// <param name="tx">Transaktion.</param>
+    /// <param name="tell">Beteiligte benachrichtigen; nach dem Zurückspielen einer Sicherung nicht.</param>
+    /// <param name="ct">Abbruch.</param>
+    Task ContentLostAsync(DbTx tx, bool tell, CancellationToken ct);
 }
 
 /// <summary>Fehler des Moduls <c>vault</c> (3000–3999).</summary>
@@ -92,9 +112,12 @@ public static class VaultErrors
     /// <summary>Der Inhalt ist gelöscht.</summary>
     public static readonly ErrorCode Erased = new(410, "WFG-3006", "vault.erased");
 
-    /// <summary>Der Ordner des Tresors ist nicht erreichbar oder nicht beschreibbar.</summary>
+    /// <summary>Der Ordner des Tresors ist nicht erreichbar, nicht beschreibbar oder nicht der, der zur Datenbank gehört.</summary>
     public static readonly ErrorCode FolderUnavailable = new(503, "WFG-3007", "vault.folderUnavailable");
 
     /// <summary>Es kommt mehr an als angekündigt. Wert: <c>size</c>.</summary>
     public static readonly ErrorCode TooMuch = new(413, "WFG-3008", "vault.tooMuch");
+
+    /// <summary>Der Tresor ist da; es gibt nichts aufzugeben.</summary>
+    public static readonly ErrorCode FolderReady = new(409, "WFG-3009", "vault.folderReady");
 }

@@ -6,10 +6,12 @@ using Windfang.Core;
 using Windfang.Core.Data;
 using Windfang.Core.Inspection;
 using Windfang.Core.Operations;
+using Windfang.Core.Routes;
 using Windfang.Core.Security;
 using Windfang.Core.Shipments;
 using Windfang.Core.Vault;
 using Windfang.Tests.Fakes;
+using Windfang.Tests.Vault;
 
 namespace Windfang.Tests.Inspection;
 
@@ -22,7 +24,7 @@ public sealed class QueueTests
         public ConcurrentQueue<string> Seen { get; } = [];
         public SemaphoreSlim Go { get; } = new(0);
 
-        public async Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, CancellationToken ct)
+        public async Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, IUnpackedReceiver? unpacked, CancellationToken ct)
         {
             Seen.Enqueue(fileName);
             await Go.WaitAsync(ct);
@@ -101,6 +103,83 @@ public sealed class QueueTests
         var space = await s.SubmitAsync("platz.zip", "x");
         await InspectionServer.WaitAsync(async () => (await s.RunsAsync(space)).Count > 4, () => "Die Prüfung wurde nicht wiederholt.");
         Assert.DoesNotContain(await s.RunsAsync(space), r => r.State == InspectionState.Done);
+    }
+
+    /// <summary>
+    /// Kommen neue Signaturen, nachdem das erste Stück eines Archivs geprüft ist, gilt das Archiv mit dem alten Stand. Der darf danach nicht als der neueste dastehen: Sonst ginge das Archiv
+    /// hinaus, und alles schon neu Geprüfte käme noch einmal an die Reihe.
+    /// </summary>
+    [DbTheory]
+    public async Task Signatures_that_arrive_during_a_long_check_stay_the_newest(DatabaseKind kind)
+    {
+        var inspector = new GatedInspector { Unpacks = true, IsOpen = _ => false };
+        await using var s = await InspectionServer.StartQueueAsync(kind, inspector, InspectionServer.Quick);
+        var id = await s.SubmitAsync("lang.zip", "x");
+        await InspectionServer.WaitAsync(() => Task.FromResult(inspector.Seen.Count == 1), () => "Die Prüfung begann nicht.");
+        await s.RenewSignaturesAsync();
+        var (newest, renewedAt) = await NewestAsync();
+        // Bis das Archiv fertig ist, vergeht mehr Zeit, als alle Scans zusammen brauchten
+        s.Server.Time.Advance(TimeSpan.FromMinutes(1));
+        inspector.IsOpen = _ => true;
+        await InspectionServer.WaitAsync(async () => (await s.RunsAsync(id)).Any(r => r.State == InspectionState.Done), () => "Die Prüfung wurde nicht fertig.");
+        Assert.Equal(0, await s.Server.Db.ReadAsync(r => r.ScalarAsync<long>("SELECT COUNT(*) FROM scanner_checks WHERE at > @renewedAt AND signature_stamp <> @newest", new { renewedAt, newest })));
+        // Das Archiv selbst wird mit dem neuen Stand noch einmal geprüft
+        await InspectionServer.WaitAsync(async () => await s.CurrentAsync(id) && (await s.RunsAsync(id)).Count == 2, () => "Das Archiv wurde nicht erneuert.");
+
+        async Task<(string Stamp, long At)> NewestAsync() => await s.Server.Db.ReadAsync(async r =>
+            (await r.ScalarAsync<string>("SELECT signature_stamp FROM scanner_checks ORDER BY at DESC, id DESC LIMIT 1") ?? "", await r.ScalarAsync<long>("SELECT MAX(at) FROM scanner_checks")));
+    }
+
+    /// <summary>
+    /// Fehlt der Tresor, sagt eine gescheiterte Prüfung nichts über die Datei: Sie wartet auf ihn, ohne dass ein Fehlversuch zählt. Ist er zurück, kommt gleich an die Reihe, was sonst noch
+    /// lange auf seinen nächsten Versuch wartete.
+    /// </summary>
+    [DbTheory]
+    public async Task Checks_wait_for_the_vault_and_go_on_as_soon_as_it_is_back(DatabaseKind kind)
+    {
+        var broken = true;
+        var inspector = new GatedInspector { IsOpen = name => name != "lang.zip" };
+        await using var s = await InspectionServer.StartWholeAsync(kind, new RouteInput(), inspector, InspectionServer.Quick with { Slots = 2, Retries = [TimeSpan.FromHours(6)] });
+        var server = s.Server;
+        var mark = Path.Combine(server.Get<VaultFiles>().Folder, VaultFiles.MarkName);
+        inspector.Findings = _ => broken || !File.Exists(mark) ? [new Finding(FindingIds.InspectionReadFailed, Verdict.Unchecked, "", new Dictionary<string, string>())] : [];
+        var user = await server.CreatePersonAsync(BuiltInRoles.Sender, [Side.Office], await server.BuiltInRoleAsync(BuiltInRoles.Sender));
+        var sender = (await server.Get<IAccessFactory>().ForUserAsync(user.Id, Side.Office))!;
+        var failed = await SubmitAsync("fehler.csv");
+        await UntilAsync(failed, ShipmentState.Held);
+        var running = await SubmitAsync("lang.zip");
+        await InspectionServer.WaitAsync(() => Task.FromResult(inspector.Seen.Contains("lang.zip")), () => "Die Prüfung begann nicht.");
+
+        // Wie ein Laufwerk, das nicht eingehängt ist: Der Ordner ist da, seine Kennung nicht.
+        File.Move(mark, mark + ".weg");
+        broken = false;
+        inspector.IsOpen = _ => true;
+        await InspectionServer.WaitAsync(async () => (await s.RunsAsync(running)).Single().State != InspectionState.Running, () => "Die Prüfung endete nicht.");
+        Assert.Equal(InspectionState.Queued, (await s.RunsAsync(running)).Single().State);
+        Assert.Equal(0, await server.Db.ReadAsync(r => r.ScalarAsync<long>("SELECT attempts FROM inspections WHERE shipment_id = @running", new { running })));
+        Assert.Equal(ShipmentState.Checking, (await NowAsync(running)).State);
+
+        File.Move(mark + ".weg", mark);
+        await UntilAsync(running, ShipmentState.AwaitingApproval);
+        await UntilAsync(failed, ShipmentState.AwaitingApproval);
+        Assert.Single(await s.RunsAsync(running));
+
+        async Task<string> SubmitAsync(string name)
+        {
+            var (shipments, content) = (server.Get<ShipmentService>(), "Menge;Zutat"u8.ToArray());
+            var draft = await shipments.CreateAsync(sender, new ShipmentDraft { RouteId = s.Route.Id, Subject = "Rezept 12", Purpose = "Neue Sorte" });
+            var file = await shipments.AddFileAsync(sender, draft.Id, new ShipmentFileInput(name, content.Length));
+            await shipments.AppendAsync(sender, draft.Id, file.Position, 0, content, VaultTests.Sha(content));
+            return (await shipments.SubmitAsync(sender, draft.Id)).Id;
+        }
+
+        async Task<ShipmentInfo> NowAsync(string id) => (await server.Db.ReadAsync(r => server.Get<ShipmentService>().GetAsync(r, id)))!;
+
+        async Task UntilAsync(string id, ShipmentState state)
+        {
+            ShipmentInfo? now = null;
+            await InspectionServer.WaitAsync(async () => (now = await NowAsync(id)).State == state, () => $"Erwartet {state}, ist {now?.State} ({now?.StateReason?.Key})");
+        }
     }
 
     private const long Mega = 1L << 20;

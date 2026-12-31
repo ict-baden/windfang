@@ -45,7 +45,7 @@ internal sealed class InspectionServer : IAsyncDisposable
     public static Task<InspectionServer> StartRealAsync(string address, RouteInput route) => StartAsync(DatabaseKind.Sqlite, route, new ScannerConfig { MaxMegabytes = 2, WarnDays = 365, MaxDays = 365, ConnectSeconds = 60 }, address);
 
     /// <summary>Alle Module echt, nur die Dateiprüfung sagt, was der Test vorgibt. Abgeschickt wird über <see cref="ShipmentService"/>.</summary>
-    public static Task<InspectionServer> StartWholeAsync(DatabaseKind kind, RouteInput route, FakeInspector inspector) => StartAsync(kind, route, null, null, s => s.AddSingleton(Quick).AddSingleton<IFileInspector>(inspector));
+    public static Task<InspectionServer> StartWholeAsync(DatabaseKind kind, RouteInput route, IFileInspector inspector, InspectionTimes? times = null) => StartAsync(kind, route, null, null, s => s.AddSingleton(times ?? Quick).AddSingleton(inspector));
 
     /// <summary>Die Warteschlange mit einer Dateiprüfung, die der Test vorgibt, und eigenem Takt.</summary>
     public static Task<InspectionServer> StartQueueAsync(DatabaseKind kind, IFileInspector inspector, InspectionTimes times) =>

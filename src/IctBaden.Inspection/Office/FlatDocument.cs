@@ -136,6 +136,7 @@ internal sealed class FlatDocument : IDisposable
         _file.Examination.CheckEntrySize(content.Length, Path);
         if (!_isPackage) _parts.Announced(_part, Path);
         _parts.Check(_part, content, Path);
+        _file.Examination.HandOver(content, Names.NameRules.Extension(_part.FileName));
         if (!_isPackage) _part = new OfficePart("", "", []);
     }
 }

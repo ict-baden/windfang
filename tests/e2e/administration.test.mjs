@@ -2,7 +2,8 @@
 // Verwaltung in der Demo: Gruppe, API-Zugang mit Schlüssel, Mitteilung, Aufgabe, Einstellungen, Listen, Suche, Neuanmeldung.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
 import { missing, openBrowser, startServer } from './support.mjs';
 
 const skip = await missing();
@@ -153,6 +154,25 @@ test('Suche mit Strg+K, Übersicht der Tasten, Design', { skip, timeout: 60_000 
   await page.locator('[name=theme]').selectOption({ label: 'Dunkel' });
   await button('Speichern').click();
   await page.locator('html[data-theme=dark]').waitFor();
+});
+
+test('Der Tresor fehlt: Hinweis, was zu tun ist, und der Weg, ihn aufzugeben', { skip, timeout: 60_000 }, async () => {
+  const vault = join(server.data, 'tresor');
+  renameSync(vault, vault + '-weg');
+  mkdirSync(vault); // der leere Einhängepunkt
+  await go('strecken');
+  await go('verwaltung/system');
+  await page.getByRole('heading', { name: 'Der Tresor fehlt' }).waitFor();
+  await page.getByText(/wahrscheinlich ist das Laufwerk nicht verbunden/).first().waitFor();
+  if (process.env.WINDFANG_E2E_SHOTS) await page.screenshot({ path: join(process.env.WINDFANG_E2E_SHOTS, 'tresor-fehlt.png') });
+  await button('Tresor aufgeben …').click();
+  const confirm = dialog().getByRole('button', { name: 'Endgültig aufgeben' });
+  assert.equal(await confirm.isDisabled(), true);
+  await dialog().getByRole('textbox').fill('tresor');
+  if (process.env.WINDFANG_E2E_SHOTS) await page.screenshot({ path: join(process.env.WINDFANG_E2E_SHOTS, 'tresor-aufgeben.png') });
+  await confirm.click();
+  await page.getByText('Der alte Tresor ist aufgegeben.').first().waitFor();
+  await page.getByRole('heading', { name: 'Der Tresor fehlt' }).waitFor({ state: 'detached' });
 });
 
 test('Abgelaufene Sitzung: Neuanmeldung im Dialog, die Eingabe bleibt', { skip, timeout: 60_000 }, async () => {

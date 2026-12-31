@@ -43,6 +43,8 @@
   "shipments.mail.line.route": "Ruta: {value}",
   "shipments.mail.line.sender": "De: {value}",
   "shipments.mail.line.unchecked": "No se pudo comprobar: {value}{more, plural, =0 {} other { y # más}}",
+  "shipments.mail.lost.body": "Los archivos de su envío {number} se han perdido en el servidor. Si aún hacen falta, entréguelos de nuevo.\n\n{details}",
+  "shipments.mail.lost.subject": "{number} se ha perdido: {subject}",
   "shipments.mail.recalled.body": "Su envío {number} ha sido retirado. Ya no se puede recoger.\n\n{details}",
   "shipments.mail.recalled.subject": "{number} ha sido retirado: {subject}",
   "shipments.mail.rejected.body": "La comprobación ha encontrado en su envío {number} algo que no se deja pasar. En el envío verá qué es y qué puede hacer.\n\n{details}",

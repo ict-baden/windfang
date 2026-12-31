@@ -21,7 +21,7 @@ internal static class ShipmentEvents
     /// <summary>Regelverstoß vor der Freigabe.</summary>
     public const string Rejected = "shipment.rejected";
 
-    /// <summary>Fund in etwas, das schon bereitlag oder abgeholt ist.</summary>
+    /// <summary>Fund in etwas, das bereitlag oder aus dem schon jemand etwas abgeholt hat, gleich was dazwischen geschah.</summary>
     public const string LateFinding = "shipment.lateFinding";
 
     /// <summary>Alle.</summary>
@@ -40,7 +40,8 @@ internal sealed class ShipmentNotifier(IMailQueue mails, IEventLog log, ISetting
     /// <summary>Reiht alles in der Transaktion des Übergangs ein. Ob eine geprüfte Sendung auf jemanden wartet, weiß erst das Modul <c>approval</c>; es ruft dann <see cref="WaitingAsync"/>.</summary>
     public async Task MovedAsync(DbTx tx, ShipmentInfo before, ShipmentInfo after, RouteInfo? route, Actor actor)
     {
-        var late = after.State == ShipmentState.Rejected && before.State is ShipmentState.Available or ShipmentState.Collected;
+        // Der vorige Zustand allein genügt nicht: Wer nur einen Teil geholt hat, hat ihn auch dann, wenn die Sendung danach noch einmal wartete, angehalten war oder neu geprüft wurde
+        var late = after.State == ShipmentState.Rejected && (before.State is ShipmentState.Available or ShipmentState.Collected || await HasLeftAsync(tx, after));
         var content = after is { State: ShipmentState.Held, StateReason.Hold: HoldKind.Content };
         var type = late ? ShipmentEvents.LateFinding : content ? ShipmentEvents.Held : after.State != ShipmentState.Rejected ? null
             : after.StateReason?.Key == Judgement.ThreatReason ? ShipmentEvents.Threat : ShipmentEvents.Rejected;
@@ -69,6 +70,9 @@ internal sealed class ShipmentNotifier(IMailQueue mails, IEventLog log, ISetting
                 await SendAsync(letters, "lateFinding", route.To, await CollectorsAsync(tx, after, route));
                 await SendAsync(letters, "lateFinding", route.From, letters.Sender);
                 await ToDecidersAsync(letters, "lateFinding", RouteRight.Approve);
+                break;
+            case ShipmentState.Expired when after.StateReason?.Key == ShipmentReasons.ContentMissing:
+                await SendAsync(letters, "lost", route.From, letters.Sender);
                 break;
             case ShipmentState.Rejected or ShipmentState.Declined or ShipmentState.Recalled or ShipmentState.Expired:
                 await SendAsync(letters, EnumText.Of(after.State), route.From, letters.Sender);
@@ -111,6 +115,9 @@ internal sealed class ShipmentNotifier(IMailQueue mails, IEventLog log, ISetting
         await SendAsync(letters, about, Side.Plant, plant, link);
         await SendAsync(letters, about, Side.Office, office, link);
     }
+
+    /// <summary>Es hat schon jemand begonnen, etwas daraus abzuholen.</summary>
+    private static async Task<bool> HasLeftAsync(DbTx tx, ShipmentInfo shipment) => await tx.ScalarAsync<long>("SELECT COUNT(*) FROM pickups WHERE shipment_id = @Id", new { shipment.Id }) > 0;
 
     /// <summary>Wer die Dateien hat. Hat ein Programm abgeholt, weiß der Server nicht, wer mit ihnen arbeitet: Dann sind es alle, die an der Strecke abholen dürfen.</summary>
     private async Task<IEnumerable<string>> CollectorsAsync(DbTx tx, ShipmentInfo shipment, RouteInfo route)

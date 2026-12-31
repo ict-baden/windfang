@@ -139,6 +139,12 @@ public interface IInspections
     Task EnqueueAsync(DbTx tx, string shipmentId, InspectionCause cause);
 
     /// <summary>
+    /// Jemand will Bereitliegendes oder Abgeholtes jetzt haben, und seine Prüfung ist nicht auf dem heutigen Stand: Was noch fehlt, kommt vor alles, was nur im Hintergrund erneuert wird. Was schon
+    /// ansteht, rückt vor, statt ein zweites Mal eingereiht zu werden; was schon auf dem heutigen Stand ist, wird nicht noch einmal geprüft. Beliebig oft aufrufbar.
+    /// </summary>
+    Task RenewAsync(DbTx tx, string shipmentId);
+
+    /// <summary>
     /// Der letzte Lauf jeder Datei ist vollständig, ohne Sperre und auf dem heutigen Stand der Signaturen aller Pflicht-Scanner. Im Zweifel <c>false</c>. „Nicht prüfbar“ zählt hier als
     /// vollständig: Ob es durchdarf, entscheidet die Freigabe.
     /// </summary>

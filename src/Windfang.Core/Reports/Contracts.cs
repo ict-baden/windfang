@@ -33,6 +33,9 @@ public sealed record ShipmentEvidence
     /// <summary>Entscheidungen.</summary>
     public required IReadOnlyList<DecisionInfo> Decisions { get; init; }
 
+    /// <summary>Was sich nicht prüfen ließ, hat jemand mit einer Ausnahme weitergegeben, die für den heutigen Befund gilt (<see cref="IApprovals.IsExceptedAsync"/>).</summary>
+    public required bool Excepted { get; init; }
+
     /// <summary>Abholungen.</summary>
     public required IReadOnlyList<EvidencePickup> Pickups { get; init; }
 

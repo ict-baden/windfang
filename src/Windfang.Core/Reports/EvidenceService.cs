@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 using System.Runtime.CompilerServices;
+using IctBaden.Inspection;
 using Windfang.Core.Approval;
 using Windfang.Core.Data;
 using Windfang.Core.Inspection;
@@ -111,10 +112,11 @@ public sealed class EvidenceService(Db db, IShipments shipments, IRoutes routes,
             SELECT p.id, p.started_at, p.actor, p.address, p.form, COUNT(f.file_id) AS files, CAST(COALESCE(SUM(f.complete), 0) AS BIGINT) AS complete, CAST(COALESCE(SUM(f.confirmed), 0) AS BIGINT) AS confirmed
             FROM pickups p LEFT JOIN pickup_files f ON f.pickup_id = p.id WHERE p.shipment_id = @Id GROUP BY p.id, p.started_at, p.actor, p.address, p.form ORDER BY p.started_at, p.id
             """, new { shipment.Id });
+        var files = await shipments.FilesAsync(session, shipment.Id);
         return new ShipmentEvidence
         {
-            Shipment = shipment, RouteName = route.Name, From = route.From, To = route.To, Files = await shipments.FilesAsync(session, shipment.Id), Inspections = await inspections.RunsAsync(session, shipment.Id),
-            Decisions = await approvals.DecisionsAsync(session, shipment.Id), Events = await shipments.EventsAsync(session, shipment.Id),
+            Shipment = shipment, RouteName = route.Name, From = route.From, To = route.To, Files = files, Inspections = await inspections.RunsAsync(session, shipment.Id),
+            Decisions = await approvals.DecisionsAsync(session, shipment.Id), Excepted = files.All(f => f.Verdict != Verdict.Unchecked) || await approvals.IsExceptedAsync(session, shipment.Id), Events = await shipments.EventsAsync(session, shipment.Id),
             Pickups = [.. pickups.Select(p => new EvidencePickup(p.StartedAt, PrincipalRef.FromColumn(p.Actor)!, p.Address, EnumText.Parse<PickupForm>(p.Form), p.Files, p.Complete, p.Confirmed))],
         };
     }

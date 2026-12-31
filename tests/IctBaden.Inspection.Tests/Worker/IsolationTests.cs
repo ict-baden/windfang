@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
+using IctBaden.Inspection.Content;
+using IctBaden.Inspection.Scanners;
 using IctBaden.Inspection.Sealing;
+using IctBaden.Inspection.Tests.Scanners;
 using IctBaden.Inspection.Worker;
 
 namespace IctBaden.Inspection.Tests.Worker;
@@ -85,6 +88,135 @@ public sealed class IsolationTests : IDisposable
             never.Lacks(FindingIds.InspectionSpace);
             // Kleines braucht keinen Platz
             (await Run(Zip.Of("a.txt", "Hallo"), new Space(0))).IsClean("zip");
+        }
+    }
+
+    // ---------- Ausgepacktes für die Scanner ----------
+
+    [Fact]
+    public async Task HandsOverWhatItUnpacks()
+    {
+        // Ungepacktes liest der Hilfsprozess erst beim Weitergeben aus der Datei: Dann stecken seine Rückfragen in denen des Servers
+        var large = Enumerable.Range(0, (int)UnpackedBundle.Alone + 5).Select(i => (byte)('a' + i % 23)).ToArray();
+        var zip = ZipForge.Of(new ForgedEntry("gross.txt", large), new ForgedEntry("a.txt", "Hallo"u8.ToArray()), new ForgedEntry("b.txt", "Welt"u8.ToArray()) { Method = 8, Packed = Zip.Deflate("Welt"u8.ToArray()) });
+        foreach (var together in new[] { false, true })
+        {
+            var receiver = new Receiver { Together = together };
+            (await Inspector("inspect-worker").InspectAsync("a.zip", new MemorySource(zip, 100_000), Inspect.Default, receiver, CancellationToken.None)).IsClean("zip");
+            Assert.Equal(together ? 2 : 3, receiver.Pieces.Count);
+            Assert.Equal(["Hallo", "Welt"], receiver.Files.Where(f => f.Length < 100).Select(System.Text.Encoding.ASCII.GetString));
+            Assert.Contains(receiver.Files, f => f.AsSpan().SequenceEqual(large));
+        }
+    }
+
+    /// <summary>Mehrere Scanner lesen verschieden schnell, und einer bricht mittendrin ab, weil er schon fündig ist.</summary>
+    private sealed class Crowd(byte[] expected) : IUnpackedReceiver
+    {
+        public int Finished;
+
+        public bool Together => false;
+
+        public async Task ReceiveAsync(IInspectionSource content, CancellationToken ct)
+        {
+            async Task Read(int piece)
+            {
+                Assert.True((await Receiver.ReadAsync(content, piece, ct)).AsSpan().SequenceEqual(expected));
+                Interlocked.Increment(ref Finished);
+            }
+
+            async Task Stop(int after)
+            {
+                using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var reading = Receiver.ReadAsync(content, 1000, stop.Token);
+                while (after-- > 0) await Task.Yield();
+                await stop.CancelAsync();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reading);
+            }
+
+            await Task.WhenAll(Read(5000), Read(1 << 20), Read(70_001), Stop(0), Stop(50), Stop(500));
+        }
+    }
+
+    [Fact]
+    public async Task SeveralScannersReadAtOnce()
+    {
+        var data = Enumerable.Range(0, 3_000_000).Select(i => (byte)('a' + i % 23)).ToArray();
+        var crowd = new Crowd(data);
+        foreach (var file in new[] { Zip.Of(("a.txt", data)), Zip.Raw(new RawEntry("a.txt", data)) })
+            (await Inspector("inspect-worker").InspectAsync("a.zip", new MemorySource(file), Inspect.Default, crowd, CancellationToken.None)).IsClean("zip");
+        Assert.Equal(6, crowd.Finished);
+    }
+
+    /// <summary>Lässt sich nach dem ersten Durchgang nicht mehr lesen, also erst, wenn das Ausgepackte schon beim Scanner ist.</summary>
+    private sealed class Failing(byte[] data) : IInspectionSource, IUnpackedReceiver
+    {
+        private volatile bool _broken;
+
+        public ScanResult? Result { get; private set; }
+        public bool Together => false;
+        public long Length => data.Length;
+
+        public ValueTask<int> ReadAsync(long offset, Memory<byte> buffer, CancellationToken ct) => _broken ? throw new IOException("weg") : new MemorySource(data).ReadAsync(offset, buffer, ct);
+
+        public async Task ReceiveAsync(IInspectionSource content, CancellationToken ct)
+        {
+            _broken = true;
+            await using var clamd = new FakeClamd();
+            Result = await new ClamAvScanner(ClamAvTests.Settings(clamd.Port), new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, clamd.Port)).ScanAsync(content, ct);
+        }
+    }
+
+    [Fact]
+    public async Task ASourceThatFailsMeanwhileIsNotInspected()
+    {
+        var source = new Failing(Zip.Raw(new RawEntry("a.txt", new byte[900_000].Select(_ => (byte)'x').ToArray())));
+        var report = await Inspector("inspect-worker").InspectAsync("a.zip", source, Inspect.Default, source, CancellationToken.None);
+        report.Has(FindingIds.InspectionReadFailed, Verdict.Unchecked);
+        Assert.False(report.Complete);
+        Assert.Equal((ScanOutcome.Unchecked, ScannerReasons.SourceFailed), (source.Result!.Outcome, source.Result.Reason));
+    }
+
+    [Theory]
+    [InlineData("unpacked-huge", true), InlineData("unpacked-empty", true), InlineData("unpacked-garbage", true), InlineData("unpacked-gone", true), InlineData("unpacked-one", false)]
+    public async Task AMisbehavingWorkerCannotMisuseTheScanners(string mode, bool wanted)
+    {
+        var report = await Inspector(mode).InspectAsync("a.csv", new MemorySource([1]), Inspect.Default, wanted ? new UnpackedScans([new Reader()]) : null, CancellationToken.None);
+        report.Has(FindingIds.InspectionCrashed, Verdict.Unchecked);
+        Assert.False(report.Complete);
+    }
+
+    [Fact]
+    public async Task AWorkerThatStopsAnsweringTheScannerIsEnded()
+    {
+        var report = await Inspector("unpacked-silent", grace: TimeSpan.FromSeconds(1)).InspectAsync("a.csv", new MemorySource([1]), new InspectionPolicy { Timeout = TimeSpan.FromSeconds(1) }, new UnpackedScans([new Reader()]), CancellationToken.None);
+        report.Has(FindingIds.InspectionTimeout, Verdict.Unchecked);
+        Assert.False(report.Complete);
+    }
+
+    /// <summary>Liest alles und findet nichts. Wie jeder Scanner wirft er nur bei Abbruch und wartet nicht ewig.</summary>
+    private sealed class Reader : IScanner
+    {
+        public string Id => "x";
+        public int Parallel => 1;
+        public long? MaxBytes => null;
+
+        public Task<ScannerStatus> StatusAsync(CancellationToken ct) => throw new NotSupportedException();
+
+        public async Task<ScanResult> ScanAsync(IInspectionSource content, CancellationToken ct)
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(3));
+            var outcome = ScanOutcome.Clean;
+            try
+            {
+                await Receiver.ReadAsync(content, 1000, limit.Token);
+            }
+            catch (Exception)
+            {
+                ct.ThrowIfCancellationRequested();
+                outcome = ScanOutcome.Unchecked;
+            }
+            return new(outcome, null, outcome == ScanOutcome.Clean ? null : ScannerReasons.SourceFailed, false, Id, null, null, null, TimeSpan.Zero);
         }
     }
 

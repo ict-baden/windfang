@@ -43,6 +43,8 @@
   "shipments.mail.line.route": "Strecke: {value}",
   "shipments.mail.line.sender": "Von: {value}",
   "shipments.mail.line.unchecked": "Ließ sich nicht prüfen: {value}{more, plural, =0 {} other { und # weitere}}",
+  "shipments.mail.lost.body": "Die Dateien Ihrer Sendung {number} sind auf dem Server verloren gegangen. Werden sie noch gebraucht, bitte noch einmal abgeben.\n\n{details}",
+  "shipments.mail.lost.subject": "{number} ist verloren gegangen: {subject}",
   "shipments.mail.recalled.body": "Ihre Sendung {number} wurde zurückgezogen. Sie lässt sich nicht mehr abholen.\n\n{details}",
   "shipments.mail.recalled.subject": "{number} wurde zurückgezogen: {subject}",
   "shipments.mail.rejected.body": "Die Prüfung hat in Ihrer Sendung {number} etwas gefunden, das nicht durchgelassen wird. In der Sendung steht, was es ist und was Sie tun können.\n\n{details}",

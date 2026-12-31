@@ -552,14 +552,17 @@ internal static class CommandLine
         }
         var folder = new DataFolder(options.DataFolder);
         using var gate = FolderLock.TryTake(folder) ?? throw new ConfigurationException("Der Server läuft noch. Bitte zuerst beenden.");
+        string? vault;
         var result = await BackupService.RestoreAsync(Path.GetFullPath(file), folder, ServerHost.Modules, options, new Clock(TimeProvider.System));
         await using (var services = ServerHost.BuildServices(options))
         {
             await services.GetRequiredService<Migrator>().RunAsync();
             await services.GetRequiredService<RestoreCleanupService>().RunPendingAsync(Actor.System("Konsole"));
+            vault = await VaultProblemAsync(services);
         }
         Console.WriteLine($"Zurückgespielt: Stand vom {result.CreatedAt.ToLocalTime():yyyy-MM-dd HH:mm} (Version {result.Version}). Der Server kann wieder starten.");
         foreach (var note in result.Notes) Console.WriteLine(note);
+        if (vault is not null) Console.WriteLine($"Achtung: {vault}");
         return 0;
     }
 
@@ -573,18 +576,28 @@ internal static class CommandLine
         if (options.Database.Kind != DatabaseKind.PostgreSql) throw new ConfigurationException("Diesen Schritt gibt es nur mit PostgreSQL. SQLite: windfang restore <datei>");
         await using var services = ServerHost.BuildServices(options);
         var db = services.GetRequiredService<Db>();
+        string? vault;
         try
         {
             if (!await db.ReadAsync(r => r.Dialect.TableExistsAsync(r, "schema_migrations"))) throw new ConfigurationException("In dieser Datenbank gibt es keine Tabellen von Windfang. Zuerst pg_restore ausführen.");
             await services.GetRequiredService<Migrator>().RunAsync();
             await services.GetRequiredService<RestoreCleanupService>().RunAfterForeignRestoreAsync(Actor.System("Konsole"));
+            vault = await VaultProblemAsync(services);
         }
         catch (Exception ex) when (db.IsUnavailable(ex))
         {
             throw new ConfigurationException(db.IsFull(ex) ? "Der Datenträger der Datenbank ist voll. Erst Platz schaffen, dann den Befehl wiederholen." : $"Die Datenbank ist nicht erreichbar: {ex.Message}");
         }
         Console.WriteLine("Aufgeräumt: Sitzungen beendet, Alleinrechte gelöst, offene Arbeiten des alten Standes angehalten. Die Server können wieder starten.");
+        if (vault is not null) Console.WriteLine($"Achtung: {vault}");
         return 0;
+    }
+
+    /// <summary>Fehlt nach dem Zurückspielen der richtige Tresor, steht hier, was zu tun ist; sonst <c>null</c>.</summary>
+    private static async Task<string?> VaultProblemAsync(IServiceProvider services)
+    {
+        var notices = await services.GetRequiredService<NoticeService>().GetAsync(new NoticeContext(services.GetRequiredService<IAccessFactory>().System("Konsole"), false));
+        return notices.FirstOrDefault(n => n.Id == "vault.folder") is { } notice ? TextArgs.Get(services.GetRequiredService<ITexts>(), "de", notice.Key!, notice.Args) : null;
     }
 
     private static int CreateCertificate(Arguments args)

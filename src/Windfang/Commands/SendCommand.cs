@@ -95,9 +95,14 @@ internal sealed class SendCommand(RemoteServer server, ITexts texts, TextWriter 
         await server.CheckAsync(ct);
         var route = await server.RouteAsync(options.Route, "send", ct);
         if (route.State is "paused") throw new ConfigurationException($"Die Strecke „{route.Name}“ ist angehalten und nimmt gerade nichts an.");
+        // Was allein schon zu groß ist, passt in keine Sendung. Es darf den Rest nicht aufhalten, sonst bliebe ein Ordner für immer liegen
+        var tooLarge = files.Where(f => f.Length > route.MaxBytes).ToList();
+        foreach (var file in tooLarge) warnings.WriteLine($"{Path.GetFileName(file.Path)} ({ConsoleText.Size(file.Length)}) ist zu groß und wird nicht abgegeben: Die Strecke „{route.Name}“ nimmt höchstens {ConsoleText.Size(route.MaxBytes!.Value)} je Sendung an.");
+        files = [.. files.Except(tooLarge)];
+        if (files.Count == 0) return 1;
         var subject = options.Subject ?? (isFolder && files.Count > 1 ? Path.GetFileName(source) : Path.GetFileName(files[0].Path));
-        var parts = Split(files);
-        if (parts.Count > 1) output.WriteLine($"{ConsoleText.Amount(files.Count, files.Sum(f => f.Length))} passen nicht in eine Sendung (höchstens {ShipmentService.MaxFiles}, und jeder Name nur einmal). Es werden {parts.Count}.");
+        var parts = Split(files, route.MaxBytes ?? long.MaxValue);
+        if (parts.Count > 1) output.WriteLine($"{ConsoleText.Amount(files.Count, files.Sum(f => f.Length))} passen nicht in eine Sendung (höchstens {ShipmentService.MaxFiles} Dateien{(route.MaxBytes is { } max ? $" und {ConsoleText.Size(max)}" : "")}, und jeder Name nur einmal). Es werden {parts.Count}.");
         var done = new List<RemoteShipment>();
         foreach (var part in parts)
         {
@@ -114,28 +119,37 @@ internal sealed class SendCommand(RemoteServer server, ITexts texts, TextWriter 
                 throw;
             }
         }
-        if (options.Wait is not { } wait) return 0;
-        var (since, result) = (Stopwatch.StartNew(), 0);
+        var (since, result) = (Stopwatch.StartNew(), tooLarge.Count > 0 ? 1 : 0);
+        if (options.Wait is not { } wait) return result;
         foreach (var shipment in done) result = Math.Max(result, await WaitAsync(shipment, wait, since, ct)); // bei mehreren zählt das Ernsteste
         return result;
     }
 
     /// <summary>
-    /// Verteilt die Dateien auf so wenige Sendungen wie möglich: In eine passen <see cref="ShipmentService.MaxFiles"/>, und Namen, die sich nur in Groß- und Kleinschreibung unterscheiden,
-    /// vertragen sich nicht, weil sie unter Windows dieselbe Datei wären.
+    /// Verteilt die Dateien, jede in die erste Sendung, in die sie passt: Eine fasst <see cref="ShipmentService.MaxFiles"/> Dateien und so viel, wie die Strecke erlaubt, und Namen, die sich nur
+    /// in Groß- und Kleinschreibung unterscheiden, vertragen sich nicht, weil sie unter Windows dieselbe Datei wären.
     /// </summary>
-    private static List<List<LocalFile>> Split(IReadOnlyList<LocalFile> files)
+    private static List<List<LocalFile>> Split(IReadOnlyList<LocalFile> files, long maxBytes)
     {
-        var parts = new List<(List<LocalFile> Files, HashSet<string> Names)>();
+        var parts = new List<Part>();
         foreach (var file in files)
         {
             var name = NameKey.Of(Path.GetFileName(file.Path));
-            var part = parts.FirstOrDefault(p => p.Files.Count < ShipmentService.MaxFiles && !p.Names.Contains(name));
-            if (part.Files is null) parts.Add(part = ([], new HashSet<string>(StringComparer.Ordinal)));
+            var part = parts.FirstOrDefault(p => p.Files.Count < ShipmentService.MaxFiles && p.Bytes <= maxBytes - file.Length && !p.Names.Contains(name));
+            if (part is null) parts.Add(part = new Part());
             part.Files.Add(file);
             part.Names.Add(name);
+            part.Bytes += file.Length;
         }
         return [.. parts.Select(p => p.Files)];
+    }
+
+    /// <summary>Was in eine Sendung kommt.</summary>
+    private sealed class Part
+    {
+        public List<LocalFile> Files { get; } = [];
+        public HashSet<string> Names { get; } = new(StringComparer.Ordinal);
+        public long Bytes { get; set; }
     }
 
     /// <summary>„Messwerte (2/3)“; der Betreff bleibt dabei so kurz, wie der Server ihn annimmt.</summary>

@@ -14,7 +14,7 @@ const CODE = 'ABCD-EFGH-JKLM';
 const ROUTE = 'Rezepte → Probelinie';
 const PASSWORD = 'orange-tractor-41';
 
-let server, box, approver, ready;
+let server, box, admin, roles, approver, ready;
 /** Schlüssel der beiden Seiten. */
 const keys = {};
 
@@ -35,8 +35,8 @@ before(async () => {
     });
     assert.ok(setup.ok, await setup.text());
   }
-  const admin = await callAs(server.url, 'admin', CLAMD ? PASSWORD : server.password());
-  const roles = await prepareRoute(admin, { name: ROUTE, scanner: CLAMD && { name: 'ClamAV', kind: 'clamAv', required: true, enabled: true, settings: { address: CLAMD, maxMegabytes: 200 } } });
+  admin = await callAs(server.url, 'admin', CLAMD ? PASSWORD : server.password());
+  roles = await prepareRoute(admin, { name: ROUTE, scanner: CLAMD && { name: 'ClamAV', kind: 'clamAv', required: true, enabled: true, settings: { address: CLAMD, maxMegabytes: 200 } } });
   for (const [side, role] of [['office', 'sender'], ['plant', 'collector']]) keys[side] = (await admin('/api-clients', 'POST', { name: 'Zeitplan ' + side, side, roleIds: [roles[role]] })).key;
   await admin('/users', 'POST', { userName: 'schicht', displayName: 'Frieda Schicht', password: PASSWORD, passwordChangeRequired: false, sides: ['plant'], roleIds: [roles.approver] });
   approver = await callAs(server.plantUrl, 'schicht', PASSWORD);
@@ -104,6 +104,18 @@ test('abgeben, prüfen, freigeben, abholen, als Paket prüfen', { timeout: 600_0
   const bad = await runCommand(['verify', path]);
   assert.equal(bad.code, 1, bad.output);
   assert.match(bad.output, /NICHT in Ordnung/);
+});
+
+test('ein Ordner über der Höchstgröße der Strecke wird aufgeteilt', { timeout: 600_000 }, async (t) => {
+  if (needsModules(t)) return;
+  const [name, out] = ['Enge Strecke', folder('eng')];
+  await admin('/routes', 'POST', { name, from: 'office', approval: 'always', state: 'active', maxMegabytes: 1, roles: [{ roleId: roles.sender, rights: ['send'] }, { roleId: roles.approver, rights: ['approve'] }] });
+  for (const [file, size] of [['a.txt', 600_000], ['b.txt', 400_000], ['c.txt', 600_000], ['zu-gross.txt', 1_100_000]]) writeFileSync(join(out, file), 'x'.repeat(size));
+  const sent = await runCommand(['send', out, '--reason', 'Messwerte', '--then', 'move', '--settle', '0', '--server', server.officeUrl, '--route', name], { WINDFANG_API_KEY: keys.office });
+  assert.equal(sent.code, 1, sent.output);
+  assert.match(sent.output, /zu-gross\.txt/);
+  assert.deepEqual(readdirSync(out).filter(n => !n.startsWith('.')).sort(), ['sent', 'zu-gross.txt']);
+  assert.deepEqual(readdirSync(join(out, 'sent')).map(n => readdirSync(join(out, 'sent', n)).join()).sort(), ['a.txt,b.txt', 'c.txt']);
 });
 
 test('ein Fund kommt nicht durch und bleibt gesperrt', { timeout: 600_000 }, async (t) => {

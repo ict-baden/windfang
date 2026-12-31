@@ -248,6 +248,35 @@ public sealed class TransferTests : IDisposable
     }
 
     /// <summary>Leere Dateien unter echtem Namen sehen für andere Programme wie eine Lieferung aus.</summary>
+    /// <summary>Auch die Größe je Sendung teilt einen Ordner. Früher wies der Server dann jeden Lauf ab, und mit jeder neuen Datei wurde es schlimmer.</summary>
+    [Fact]
+    public async Task A_folder_above_the_limit_of_the_route_becomes_several()
+    {
+        await using var server = await FakeServer.StartAsync();
+        server.MaxBytes = 1000;
+        foreach (var name in new[] { "a", "b", "c", "d" }) Put(name + ".csv", new byte[300]);
+        Put("genau.bin", new byte[1000]);
+        Assert.Equal(0, await SendAsync(server, _box, o => o with { Then = AfterSending.Move, Subject = "Messwerte" }));
+        Assert.Equal([["a.csv", "b.csv", "c.csv"], ["d.csv"], ["genau.bin"]], server.Shipments.Values.OrderBy(s => s.Number).Select(s => s.Files.Select(f => f.Name)));
+        Assert.Empty(Left());
+        Assert.Empty(_warnings.ToString());
+
+        // Was allein schon zu groß ist, bleibt liegen und wird genannt; der Rest geht trotzdem.
+        server.Shipments.Clear();
+        Put("a.csv", new byte[300]);
+        Put("riesig.bin", new byte[1001]);
+        Assert.Equal(1, await SendAsync(server, _box, o => o with { Then = AfterSending.Move }));
+        Assert.Equal("a.csv", Assert.Single(Assert.Single(server.Shipments.Values).Files).Name);
+        Assert.Equal(["riesig.bin"], Left());
+        Assert.Contains("riesig.bin", _warnings.ToString());
+
+        // Auch wenn sonst nichts da ist: kein leerer Entwurf, und der Lauf meldet es wieder.
+        server.Shipments.Clear();
+        Assert.Equal(1, await SendAsync(server, _box, o => o with { Then = AfterSending.Move, Wait = TimeSpan.FromMinutes(1) }));
+        Assert.Empty(server.Shipments);
+        Assert.Equal(["riesig.bin"], Left());
+    }
+
     [Fact]
     public async Task A_refused_shipment_leaves_no_empty_files_behind()
     {

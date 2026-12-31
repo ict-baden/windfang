@@ -75,7 +75,7 @@ internal sealed record EvidenceView
     {
         Id = e.Shipment.Id, Number = e.Shipment.Number, Subject = e.Shipment.Subject, Purpose = e.Shipment.Purpose, Route = new NamedRef(e.Shipment.RouteId, e.RouteName), From = e.From, To = e.To, Sender = e.Shipment.Sender, State = e.Shipment.State,
         StateReason = e.Shipment.StateReason, StateSince = e.Shipment.StateSince, SubmittedAt = e.Shipment.SubmittedAt, ExpiresAt = e.Shipment.ExpiresAt, ManifestSha256 = e.Shipment.ManifestSha256, Version = e.Shipment.Version,
-        Release = e.Shipment.State is ShipmentState.Available or ShipmentState.Collected ? ReleaseForms.Of(e.Decisions.Select(d => (d.Kind, d.Person.Kind)), e.Files.Select(f => f.Verdict)) : null,
+        Release = e.Shipment.State is ShipmentState.Available or ShipmentState.Collected ? ReleaseForms.Of(e.Decisions.Select(d => (d.Kind, d.Person.Kind)), e.Files.Select(f => f.Verdict), e.Excepted) : null,
         Files = [.. e.Files.OrderBy(f => f.Position).Select(f => EvidenceFileView.Of(f, e.Inspections))], Decisions = e.Decisions, Pickups = addresses ? e.Pickups : [.. e.Pickups.Select(p => p with { Address = null })],
     };
 }

@@ -70,6 +70,22 @@ internal sealed class InspectionVolume(DataFolder folder, WindfangOptions option
     public long? FreeBytes() => Free(_unpacked);
 }
 
+/// <summary>Ob der Ordner des Tresors der ist, zu dem die Datenbank gehört.</summary>
+public enum VaultFolderState
+{
+    /// <summary>Der richtige Ordner.</summary>
+    Ready,
+
+    /// <summary>Den Ordner gibt es nicht, oder er ist nicht lesbar.</summary>
+    Missing,
+
+    /// <summary>Ein Ordner ohne Kennung, etwa der leere Einhängepunkt eines Laufwerks, das fehlt.</summary>
+    Unmarked,
+
+    /// <summary>Der Ordner gehört zu einer anderen Datenbank oder zu einem anderen Stand.</summary>
+    Foreign,
+}
+
 /// <summary>
 /// Dateien des Tresors auf der Platte. Eine Datei heißt wie ihr Inhalt in der Datenbank: eine Zufallszahl, aus der weder Name noch Zeit noch Absender hervorgeht. Was darin steht, ist mit
 /// einem eigenen Schlüssel verschlüsselt.
@@ -78,11 +94,49 @@ internal sealed class VaultFiles(WindfangOptions options, DataFolder data, Vault
 {
     private const string Extension = ".tresor";
 
+    /// <summary>
+    /// Datei mit der Kennung des Tresors; dieselbe steht in der Datenbank (<see cref="VaultFolder"/>). Ohne sie sähe ein nicht eingehängtes Laufwerk aus wie ein Tresor, in dem alles fehlt.
+    /// </summary>
+    public const string MarkName = "tresor-kennung";
+
     /// <summary>Ordner.</summary>
     public string Folder { get; } = data.Path(options.VaultFolder);
 
-    /// <summary>Der Ordner ist da.</summary>
-    public bool IsAvailable => Directory.Exists(Folder);
+    /// <summary>Gehört der Ordner zu dieser Kennung? Gefragt wird jedes Mal neu, denn Laufwerke kommen und gehen.</summary>
+    /// <param name="id">Kennung aus der Datenbank.</param>
+    /// <param name="folder">Ein anderer Ordner als der eingestellte.</param>
+    public VaultFolderState StateOf(string? id, string? folder = null)
+    {
+        folder ??= Folder;
+        try
+        {
+            if (!Directory.Exists(folder)) return VaultFolderState.Missing;
+            return ReadMark(folder) is not { } mark ? VaultFolderState.Unmarked : mark == id ? VaultFolderState.Ready : VaultFolderState.Foreign;
+        }
+        catch (Exception ex) when (IsStorage(ex))
+        {
+            return VaultFolderState.Missing;
+        }
+    }
+
+    /// <summary>Kennung im Ordner; <c>null</c>, wenn keine oder keine lesbare darin steht.</summary>
+    public string? ReadMark(string? folder = null)
+    {
+        var path = Path.Combine(folder ?? Folder, MarkName);
+        if (!File.Exists(path)) return null;
+        using var reader = new StreamReader(path);
+        var text = new char[64];
+        var id = new string(text, 0, reader.ReadBlock(text)).Split('\n')[0].Trim();
+        return Ids.IsValid(id) ? id : null;
+    }
+
+    /// <summary>Schreibt die Kennung in den Ordner; <c>null</c> entfernt sie.</summary>
+    public void WriteMark(string? id)
+    {
+        var path = Path.Combine(Folder, MarkName);
+        if (id is null) File.Delete(path);
+        else DataFolder.WritePrivateFile(path, System.Text.Encoding.UTF8.GetBytes($"{id}\nWindfang: Diese Datei gehört zum Tresor. Nicht löschen, beim Umzug mitnehmen.\nThis file belongs to the vault. Do not delete it, and take it along when you move the vault.\n"));
+    }
 
     /// <summary>Neue Kennung: 128 Bit Zufall.</summary>
     public static string NewId() => Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
@@ -119,11 +173,11 @@ internal sealed class VaultFiles(WindfangOptions options, DataFolder data, Vault
         }
     }
 
-    /// <summary>Macht aus Fehlern des Dateisystems die Fehler des Moduls.</summary>
-    public ApiException Translate(Exception exception)
+    /// <summary>Macht aus Fehlern des Dateisystems die Fehler des Moduls. Eine Datei fehlt nur dann wirklich, wenn der Ordner der richtige ist.</summary>
+    public ApiException Translate(Exception exception, string? vaultId)
     {
         if (IsFull(exception)) return CommonErrors.DiskFull.Error();
-        return exception is SealBrokenException or FileNotFoundException && IsAvailable ? VaultErrors.Corrupt.Error() : VaultErrors.FolderUnavailable.Error();
+        return exception is SealBrokenException || exception is FileNotFoundException && StateOf(vaultId) == VaultFolderState.Ready ? VaultErrors.Corrupt.Error() : VaultErrors.FolderUnavailable.Error();
     }
 
     /// <summary>Fehler, die von der Platte kommen und nicht vom Programm.</summary>

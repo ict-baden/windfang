@@ -44,7 +44,7 @@ public sealed class IsolatedInspector(IsolatedInspectorOptions options) : IFileI
     private static readonly string[] PassedOn = ["SystemRoot", "windir", "SystemDrive", "ProgramFiles", "ProgramData", "PATH", "HOME", "USERPROFILE", "LOCALAPPDATA", "DOTNET_ROOT", "DOTNET_ROOT_X64", "DOTNET_ROOT_ARM64", "DOTNET_BUNDLE_EXTRACT_BASE_DIR", "DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", "LD_LIBRARY_PATH", "SSL_CERT_DIR", "SSL_CERT_FILE", "LANG", "LC_ALL"];
 
     /// <inheritdoc/>
-    public async Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, CancellationToken ct)
+    public async Task<InspectionReport> InspectAsync(string fileName, IInspectionSource content, InspectionPolicy policy, IUnpackedReceiver? unpacked, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(fileName);
         ArgumentNullException.ThrowIfNull(content);
@@ -54,7 +54,7 @@ public sealed class IsolatedInspector(IsolatedInspectorOptions options) : IFileI
         InspectionReport report;
         try
         {
-            report = await RunAsync(fileName, content, policy, ct).ConfigureAwait(false);
+            report = await RunAsync(fileName, content, policy, unpacked, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -73,10 +73,10 @@ public sealed class IsolatedInspector(IsolatedInspectorOptions options) : IFileI
         foreach (var folder in Directory.GetDirectories(options.TempFolder ?? Path.GetTempPath(), FolderPrefix + "*")) Remove(folder);
     }
 
-    private async Task<InspectionReport> RunAsync(string fileName, IInspectionSource content, InspectionPolicy policy, CancellationToken ct)
+    private async Task<InspectionReport> RunAsync(string fileName, IInspectionSource content, InspectionPolicy policy, IUnpackedReceiver? unpacked, CancellationToken ct)
     {
         using var limited = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limited.CancelAfter(policy.Timeout + options.Grace);
+        var allowance = new Allowance(limited, policy.Timeout + options.Grace);
         // Kurzer Name: Der Arbeitsordner eines Prozesses darf unter Windows nur 260 Zeichen lang sein
         var folder = Directory.CreateDirectory(Path.Combine(options.TempFolder ?? Path.GetTempPath(), FolderPrefix + Guid.NewGuid().ToString("N")[..16])).FullName;
         try
@@ -98,7 +98,8 @@ public sealed class IsolatedInspector(IsolatedInspectorOptions options) : IFileI
                 {
                     // Der Hilfsprozess wartet auf seinen Auftrag; bis dahin gehört er schon zum Job
                     if (OperatingSystem.IsWindows()) job!.Add(process);
-                    report = await ServeAsync(process, new StartMessage(fileName, content.Length, policy), content, space, limited.Token).ConfigureAwait(false);
+                    using var talk = new Conversation(process.StandardInput.BaseStream, process.StandardOutput.BaseStream, new StartMessage(fileName, content.Length, policy, unpacked is not null, unpacked?.Together == true), content, space, unpacked, allowance, limited.Token);
+                    report = await talk.RunAsync().ConfigureAwait(false);
                 }
                 catch (Exception) when (tooLarge || limited.IsCancellationRequested)
                 {
@@ -140,74 +141,6 @@ public sealed class IsolatedInspector(IsolatedInspectorOptions options) : IFileI
         info.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         return info;
     }
-
-    /// <summary>Beantwortet Leseanfragen, bis das Ergebnis kommt; <c>null</c>, wenn der Prozess vorher endet. Alles, was der Hilfsprozess schickt, gilt als feindlich.</summary>
-    private static async Task<InspectionReport?> ServeAsync(Process process, StartMessage start, IInspectionSource content, ITempSpace space, CancellationToken ct)
-    {
-        var input = process.StandardInput.BaseStream;
-        var output = process.StandardOutput.BaseStream;
-        await Frames.WriteAsync(input, FrameKind.Start, JsonSerializer.SerializeToUtf8Bytes(start, FrameJson.Default.StartMessage), ct).ConfigureAwait(false);
-        var buffer = ArrayPool<byte>.Shared.Rent(Frames.LargestRead);
-        var readFailed = false;
-        long taken = 0;
-        try
-        {
-            while (true)
-            {
-                if (await Frames.ReadHeadAsync(output, ct).ConfigureAwait(false) is not var (kind, length)) return null;
-                switch (kind)
-                {
-                    case FrameKind.Read when length == 12:
-                        await output.ReadExactlyAsync(buffer.AsMemory(0, 12), ct).ConfigureAwait(false);
-                        var offset = BinaryPrimitives.ReadInt64LittleEndian(buffer);
-                        var count = BinaryPrimitives.ReadInt32LittleEndian(buffer.AsSpan(8));
-                        if (offset < 0 || offset > start.Length || count is <= 0 or > Frames.LargestRead) throw new InvalidDataException("Unzulässige Leseanfrage.");
-                        var read = -1;
-                        try
-                        {
-                            read = await content.ReadAsync(offset, buffer.AsMemory(0, count), ct).ConfigureAwait(false);
-                        }
-                        catch (Exception) when (!ct.IsCancellationRequested)
-                        {
-                            readFailed = true;
-                        }
-                        await (read < 0 ? Frames.WriteAsync(input, FrameKind.Failed, default, ct) : Frames.WriteAsync(input, FrameKind.Data, buffer.AsMemory(0, read), ct)).ConfigureAwait(false);
-                        break;
-                    case FrameKind.Space when length == 8:
-                        await output.ReadExactlyAsync(buffer.AsMemory(0, 8), ct).ConfigureAwait(false);
-                        var bytes = BinaryPrimitives.ReadInt64LittleEndian(buffer);
-                        // Mehr als das Doppelte des Erlaubten braucht keine Prüfung, und zurückgeben lässt sich nur, was genehmigt war
-                        if (bytes is 0 or > HeldMemory.Step || bytes < -taken || taken > 2 * Math.Max(start.Policy.MaxExpandedBytes, HeldMemory.Step)) throw new InvalidDataException("Unzulässige Bitte um Platz.");
-                        if (bytes < 0) space.Return(-bytes);
-                        else
-                        {
-                            var answer = await space.TakeAsync(bytes, ct).ConfigureAwait(false);
-                            await Frames.WriteAsync(input, answer switch { SpaceAnswer.Granted => FrameKind.Data, SpaceAnswer.TooLarge => FrameKind.Never, _ => FrameKind.Failed }, default, ct).ConfigureAwait(false);
-                            if (answer != SpaceAnswer.Granted) break;
-                        }
-                        taken += bytes;
-                        break;
-                    case FrameKind.Report:
-                        var message = new byte[length];
-                        await output.ReadExactlyAsync(message, ct).ConfigureAwait(false);
-                        var report = JsonSerializer.Deserialize(message, FrameJson.Default.InspectionReport);
-                        if (report is null || !IsPlausible(report)) throw new InvalidDataException("Unzulässiges Ergebnis.");
-                        return readFailed && report.Complete ? Failed(FindingIds.InspectionReadFailed) : report;
-                    default:
-                        throw new InvalidDataException("Unerwartete Nachricht.");
-                }
-            }
-        }
-        finally
-        {
-            // Der Puffer hatte Klartext
-            ArrayPool<byte>.Shared.Return(buffer, true);
-        }
-    }
-
-    private static bool IsPlausible(InspectionReport report) =>
-        Enum.IsDefined(report.Verdict) && report.Findings is not null && report.Findings.Count <= 5000 && report.TypeId is null or { Length: <= 200 }
-        && report.Findings.All(f => f is { Id: not null, Path: not null, Values: not null } && Enum.IsDefined(f.Verdict) && FindingIds.All.ContainsKey(f.Id));
 
     /// <summary>
     /// <c>DOTNET_GCHeapHardLimit</c> begrenzt nur verwalteten Speicher. Alles andere fällt hier auf; unter Windows sorgt zusätzlich das Job-Objekt dafür.
@@ -293,5 +226,5 @@ public sealed class IsolatedInspector(IsolatedInspectorOptions options) : IFileI
         for (var attempt = 0; !Remove(folder) && attempt < 20; attempt++) await Task.Delay(100).ConfigureAwait(false);
     }
 
-    private static InspectionReport Failed(string id) => FileInspector.Report(null, [new Finding(id, Verdict.Unchecked, "", new Dictionary<string, string>(StringComparer.Ordinal))], false);
+    internal static InspectionReport Failed(string id) => FileInspector.Report(null, [new Finding(id, Verdict.Unchecked, "", new Dictionary<string, string>(StringComparer.Ordinal))], false);
 }

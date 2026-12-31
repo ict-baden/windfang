@@ -67,6 +67,7 @@ internal static class PeCheck
         // Bis zu sieben Byte füllen auf eine glatte Adresse auf
         if (bytes < 8) return;
         file.Findings.Add(FindingIds.ProgramOverlay, Verdict.Notice, file.Path, ("bytes", bytes));
+        if (end > image.ImageEnd) file.Examination.HandOver(file.Content.Slice(image.ImageEnd, end - image.ImageEnd), "bin");
         // Ein ZIP bis zum Dateiende hat die Typbestimmung schon gemeldet; hier fehlen das abgeschnittene und das vor einer Signatur
         if (end <= image.ImageEnd || ZipDirectory.EndsLikeZip(file.Content)) return;
         var overlay = file.Content.Slice(image.ImageEnd, end - image.ImageEnd);

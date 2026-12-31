@@ -74,6 +74,9 @@ internal sealed class FakeServer : IAsyncDisposable
     /// <summary>Zustand nach dem Abschicken.</summary>
     public (string State, ShipmentReason? Reason) Outcome { get; set; } = ("available", null);
 
+    /// <summary>Größte Sendung auf der Strecke <c>r1</c>.</summary>
+    public long? MaxBytes { get; set; }
+
     public string Side { get; set; } = "office";
 
     public string Address { get; private set; } = "";
@@ -117,7 +120,7 @@ internal sealed class FakeServer : IAsyncDisposable
         var path = context.Request.Path.Value!["/api/v1/".Length..].Split('/');
         if (context.Request.Headers.Authorization != "Bearer " + Key) await FailAsync(context, 401, "WFG-1106", "Der Schlüssel gilt nicht.");
         else if (path is ["info"]) await WriteAsync(context, new { side = Side });
-        else if (path is ["routes", "mine"]) await WriteAsync(context, new { items = new[] { new { id = "r1", name = "Rezepte → Linie 2", state = "active", rights = new[] { "send", "collect" } }, new { id = "r2", name = "Nur lesen", state = "active", rights = new[] { "view" } } } });
+        else if (path is ["routes", "mine"]) await WriteAsync(context, new { items = new[] { new { id = "r1", name = "Rezepte → Linie 2", state = "active", maxBytes = MaxBytes, rights = new[] { "send", "collect" } }, new { id = "r2", name = "Nur lesen", state = "active", maxBytes = (long?)null, rights = new[] { "view" } } } });
         else if (path is ["pickup"]) await WriteAsync(context, new { items = Shipments.Values.Where(s => s.State is "available" or "collected").Select(s => s.View) });
         else if (path is ["shipments"]) await CreateAsync(context);
         else if (path is ["pickups", var pickup, "confirm"])
@@ -152,6 +155,11 @@ internal sealed class FakeServer : IAsyncDisposable
             case ["files"]:
                 var body = await ReadAsync(context);
                 var added = new StoredFile(Guid.NewGuid().ToString("N"), shipment.Files.Count + 1, body.GetProperty("name").GetString()!, body.GetProperty("size").GetInt64()) { VendorSha256 = body.GetProperty("vendorSha256").GetString() };
+                if (shipment.Files.Sum(f => f.Size) + added.Size > MaxBytes)
+                {
+                    await FailAsync(context, 413, "WFG-4007", "Die Strecke erlaubt nicht so viel.");
+                    break;
+                }
                 if (added.Size == 0) added.Sha256 = Sha([]);
                 shipment.Files.Add(added);
                 await WriteAsync(context, added.View);

@@ -28,10 +28,27 @@ internal enum FrameKind : byte
 
     /// <summary>Server: So viel Platz gibt es für eine Prüfung nie.</summary>
     Never = 7,
+
+    /// <summary>Hilfsprozess: etwas Ausgepacktes für die Virenscanner, als Länge. Er wartet dann und beantwortet <see cref="ReadUnpacked"/>, bis <see cref="Release"/> kommt; dazwischen fragt er selbst weiter nach der Datei.</summary>
+    Unpacked = 8,
+
+    /// <summary>Server: Leseanfrage zum Ausgepackten, Position und Länge.</summary>
+    ReadUnpacked = 9,
+
+    /// <summary>Hilfsprozess: gelesene Bytes des Ausgepackten; <see cref="Failed"/>, wenn sie sich nicht lesen ließen.</summary>
+    UnpackedData = 10,
+
+    /// <summary>Server: Das Ausgepackte wird nicht mehr gebraucht.</summary>
+    Release = 11,
 }
 
 /// <summary>Auftrag. Er nennt weder Pfad noch Schlüssel.</summary>
-internal sealed record StartMessage(string FileName, long Length, InspectionPolicy Policy);
+/// <param name="FileName">Name der Datei.</param>
+/// <param name="Length">Ihre Länge.</param>
+/// <param name="Policy">Regeln.</param>
+/// <param name="Unpacked">Die Virenscanner wollen das Ausgepackte.</param>
+/// <param name="Together">Kleines davon gesammelt.</param>
+internal sealed record StartMessage(string FileName, long Length, InspectionPolicy Policy, bool Unpacked, bool Together);
 
 /// <summary>JSON ohne Reflexion, damit der Hilfsprozess schnell startet.</summary>
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, MaxDepth = 16)]
@@ -68,7 +85,7 @@ internal static class Frames
         if (read < head.Length) throw new EndOfStreamException();
         var kind = (FrameKind)head[0];
         var length = BinaryPrimitives.ReadInt32LittleEndian(head.AsSpan(1));
-        var largest = kind switch { FrameKind.Start or FrameKind.Report => LargestMessage, FrameKind.Data => LargestRead, FrameKind.Read => 12, FrameKind.Failed or FrameKind.Never => 0, FrameKind.Space => 8, _ => -1 };
+        var largest = kind switch { FrameKind.Start or FrameKind.Report => LargestMessage, FrameKind.Data or FrameKind.UnpackedData => LargestRead, FrameKind.Read or FrameKind.ReadUnpacked => 12, FrameKind.Failed or FrameKind.Never or FrameKind.Release => 0, FrameKind.Space or FrameKind.Unpacked => 8, _ => -1 };
         if (length < 0 || length > largest) throw new InvalidDataException("Unzulässige Nachricht.");
         return (kind, length);
     }

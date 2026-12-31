@@ -44,6 +44,9 @@ internal sealed record RemoteRoute
     /// <summary>Zustand, <c>active</c> nimmt an.</summary>
     public string State { get; init; } = "";
 
+    /// <summary>Größte Sendung in Byte; <c>null</c>: keine Grenze.</summary>
+    public long? MaxBytes { get; init; }
+
     /// <summary>Rechte an ihr, z. B. <c>send</c>.</summary>
     public IReadOnlyList<string> Rights { get; init; } = [];
 }

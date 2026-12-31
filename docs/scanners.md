@@ -145,12 +145,32 @@ Another virus scanner on the same server can remove the temporary files of ClamA
 Even with `AlertExceedsMax yes`, ClamAV 1.4.7 answered `OK` in our tests, although it had not looked at everything, for ZIP files
 
 - with an entry that is larger than `MaxFileSize` when unpacked. In TAR, GZ, BZ2, XZ and 7z it does report this.
-- with an entry packed with PPMd, or with some kinds of LZMA
-- whose end is cut off.
+- with an entry packed with PPMd, Zstandard, XZ or some kinds of LZMA
+- whose end is cut off
+- that use the long form of the format (ZIP64), however small they are. Programs write it when they do not know the size beforehand, for example 7-Zip when it packs from a pipe.
 
-It also answered `OK` for EICAR in a 7z file that stores its content without compression. Windfang holds such files, because its own file check cannot read them either.
+To find out more, we packed the harmless EICAR test file in 364 ways. To 164 of them ClamAV said `OK`:
 
-Windfang therefore holds these files itself, at every level: a ZIP file inside another archive, in a Word document, attached to a PDF file or behind a program is treated like one that arrives alone. An entry larger than the smallest limit of the required scanners counts as *not checked*; the rest of the archive is still examined. Only these methods are accepted in ZIP files: stored, Deflate, Deflate64 and BZip2.
+| Packed as | ClamAV 1.4.7 about the file |
+|---|---|
+| ZIP: stored, Deflate, Deflate64, BZip2, sizes behind the data, comments, extra fields, any names, 10,000 entries, five levels | finds it |
+| ZIP with ZIP64 sizes in front of the data, a ZIP64 position or a ZIP64 end | **`OK`** |
+| ZIP with LZMA, PPMd, Zstandard, XZ | `OK` (LZMA from 7-Zip: finds it) |
+| TAR: old, POSIX, PAX, GNU, long names | finds it |
+| TAR with a binary length, or with the length only in the PAX attributes | **`OK`** |
+| GZ, also with a name, comment, extra field or checksum of its header | finds it |
+| GZ with a wrong checksum of its header | **`OK`** |
+| 7z with LZMA, LZMA2, PPMd, stored, also with the filters BCJ and ARM | finds it |
+| 7z with BZip2 or Deflate, or with the filters BCJ2, ARM64, ARM Thumb, PowerPC, SPARC, IA-64, RISC-V, Delta | **`OK`** |
+| Word, old Word, objects in them, attachments in PDF files with the usual filters | finds it |
+| the same written as ZIP64, PDF attachments with a predictor | **`OK`** |
+| data behind a picture or a program; Base64 in XML and SVG; text in UTF-16 | **`OK`** |
+
+**Windfang therefore gives the scanner what is inside as well.** Its own file check unpacks archives and documents anyway. Every scanner gets the whole file and, in addition, each unpacked part on its own, at every level. How something was packed then no longer matters: in the same 364 ways, nothing got through. Ordinary archives are not held more often than before.
+
+What the file check cannot unpack, it holds, at every level: a ZIP file inside another archive, in a Word document, attached to a PDF file or behind a program is treated like one that arrives alone. The sender can pack it again as an ordinary ZIP file. Only these methods are accepted in ZIP files: stored, Deflate, Deflate64 and BZip2. An entry larger than the smallest limit of the required scanners counts as *not checked*; the rest of the archive is still examined.
+
+What this costs: archives and documents keep the scanner busy for up to about twice as long. Measured: ZIP files with 1.8 GB in one entry 70 seconds more, with 10,000 small files 10 seconds more. Files that contain nothing else take no longer. Scanners that start a program for every file (command line, Defender) get small parts together in one plain ZIP file, built like the one of the limit test. One scanner may work on the parts of one file for 30 minutes altogether; after that the check counts as failed and is repeated.
 
 Where Windfang does not look inside, it says so and holds the file: ZIP archives behind a program (self-extracting files), objects in RTF files, saved e-mails.
 
@@ -180,7 +200,9 @@ DNSDatabaseInfo no
 
 Do not download the files from `database.clamav.net` with a browser or script of your own: the operators block that and ask to use the two tools above.
 
-After new signatures arrive, Windfang checks waiting files again.
+After new signatures arrive, Windfang checks again what waits for an approval, lies ready or has been collected and is still there, in the background and in this order: first what still waits or lies ready, then what has been collected. New shipments go first. Whoever wants to collect something in the meantime is told that it is being checked, and it goes to the front as well.
+
+If new signatures arrive while an archive is being checked, its result counts for the old ones, and the archive is checked once more.
 
 ## ICAP
 
@@ -290,7 +312,7 @@ The test files are created in memory while they are sent. Scanners on the comman
 | `scanner.limit-test-missed` | does not read large files to the end. ClamAV: `MaxFileSize`, `MaxScanSize`. Or enter a smaller largest file in Windfang. |
 | `scanner.limits-silent` | ClamAV: `AlertExceedsMax yes` is missing |
 | `scanner.work-folder` | working folder missing, full or not writable |
-| `scanner.source-failed`, `scanner.failed` | not the scanner: see the log of Windfang |
+| `scanner.source-failed`, `scanner.failed` | not the scanner: see the log of Windfang. If the drive of the vault is not connected, checks wait for it and a notice says so, see [backup.md](backup.md#the-vault-is-missing). |
 
 **The scanner cannot check this file.** Trying again does not help; a person decides, if the route allows it.
 
@@ -311,7 +333,7 @@ The test files are created in memory while they are sent. Scanners on the comman
 
 | | |
 |---|---|
-| ClamAV 1.4.7, official container image, on Linux x64 with Podman, over TCP and over the Unix socket, with our settings | **tested with the real program**: all four tests, files up to 2000 MB, EICAR alone, in ZIP (also with BZip2), ZIP in ZIP and 7z, encrypted ZIP and 7z, exceeded limits, reloading signatures, three archives of 1.8 GB at once with 4 GB of memory |
+| ClamAV 1.4.7, official container image, on Linux x64 with Podman, over TCP and over the Unix socket, with our settings | **tested with the real program**: all four tests, files up to 2000 MB, EICAR alone and [packed in 364 ways](#what-clamav-keeps-quiet-about), encrypted ZIP and 7z, exceeded limits, reloading signatures, three archives of 1.8 GB at once with 4 GB of memory |
 | the same image with its default settings | tested: is refused, as intended |
 | the program `clamscan` 1.4.7 with the entry above | tested with the real program |
 | ClamAV 1.5 and other versions | not tested |
@@ -322,7 +344,7 @@ The test files are created in memory while they are sent. Scanners on the comman
 | Microsoft Defender | replica only, not on a real Windows |
 | Failures (switched off, hanging, cut off while sending, old signatures, nonsense answers) | tested against replicas |
 
-To repeat the tests with a real ClamAV, start one container with our settings and one with the default settings on `127.0.0.1`, then (it takes some minutes and sends files of up to 2000 MB):
+To repeat the tests with a real ClamAV, start one container with our settings and one with the default settings on `127.0.0.1`, then (it takes some minutes and sends files of up to 2000 MB; with `--logger "console;verbosity=detailed"` it prints the answer to each way of packing):
 
 ```bash
 WINDFANG_TEST_CLAMD=tcp://127.0.0.1:3310 WINDFANG_TEST_CLAMD_STOCK=tcp://127.0.0.1:3311 \

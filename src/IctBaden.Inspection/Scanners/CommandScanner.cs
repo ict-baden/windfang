@@ -10,6 +10,8 @@ internal sealed class CommandScanner(ScannerSettings settings, CommandProfile pr
 
     private readonly Regex? _threat = profile.ThreatPattern is null ? null : ThreatPattern(profile.ThreatPattern);
 
+    public override bool StartsProgram => true;
+
     public override bool ReportsSignatureAge => profile.SignaturePath is not null || profile.VersionArguments is not null;
 
     /// <summary>Ohne Rückverweise und damit ohne ausufernde Laufzeit bei bösartiger Ausgabe.</summary>
